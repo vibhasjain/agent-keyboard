@@ -3,10 +3,10 @@
 // polled until the deploy lands (new HTML, the same on two polls in a row, so a
 // page that differs per request never triggers). Only the smallest changed
 // elements are replaced in place (head styles and <title> synced, scroll kept).
-// The page itself is never reloaded: anything a swap can't do safely asks the user
-// to refresh instead: the turn touched files other than HTML/CSS/docs (JS,
-// images, code), a script changed, or the live element no longer matches the
-// snapshot because the page's own JS redrew it (e.g. an SPA root).
+// Anything a swap can't do safely reloads the page once the deploy has landed (the
+// open transcript comes back, bar.ts): the turn touched files other than HTML/CSS/docs
+// (JS, images, code), a script changed, or the live element no longer matches the
+// snapshot because the page's own JS redrew it (e.g. an SPA root). Mid-job it asks instead.
 import { getState, subscribe } from './state'
 
 const POLL_MS = 5000
@@ -73,9 +73,8 @@ export async function showWhenLive(files: string[] | undefined, updated: (line: 
     if (key(now) !== last) { last = key(now); continue } // wait for it to hold steady
     if (editingPage()) continue // never pull the page out from under someone typing in it
     base = now
-    if (!swappable) return updated(REFRESH)
-    if (ownScripts().some((u) => from.css[u] != null && now.css[u] !== from.css[u])) return updated(REFRESH)
-    if (now.html !== from.html && !swap(from.html, now.html)) return updated(REFRESH)
+    if (!swappable || ownScripts().some((u) => from.css[u] != null && now.css[u] !== from.css[u]) ||
+      (now.html !== from.html && !swap(from.html, now.html))) return reload(updated)
     // A changed stylesheet file: load a fresh copy beside the old one, then drop the old (no unstyled flash).
     for (const l of sheetLinks()) {
       const href = unbust(l.href)
@@ -90,6 +89,14 @@ export async function showWhenLive(files: string[] | undefined, updated: (line: 
     return updated(SWAPPED)
   }
   if (!swappable && me === watching) updated(REFRESH)
+}
+
+// A newer job running (its stream would drop) asks for the refresh instead.
+function reload(updated: (line: string) => void): void {
+  const p = getState().job.phase
+  if (p === 'sending' || p === 'streaming') return updated(REFRESH)
+  updated('live — reloading')
+  setTimeout(() => location.reload(), 600)
 }
 
 function editingPage(): boolean {
