@@ -1026,7 +1026,7 @@ app.get("/export-consent", async (req, res) => {
   }
   res.type("html").send(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex"><title>Agent Keyboard — move ${esc(site.id)}</title>
+<meta name="robots" content="noindex"><title>Agent Keyboard — move ${esc(site.domain || site.id)}</title>
 <style>
   :root{--bg:#0a0a0a;--ink:#f5f1ea;--ink2:#b8b2a7;--ink3:#6f6a61;--rule:#211f1c;--amber:#ffb86b;--err:#f97066}
   html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
@@ -1044,8 +1044,8 @@ app.get("/export-consent", async (req, res) => {
   .msg{margin-top:16px;font-size:13px;min-height:1.4em;color:var(--err)}
 </style></head>
 <body><main>
-  <h1>Move ${esc(site.id)}</h1>
-  <p>This is <b>${esc(req.get("host") ?? "")}</b>, the Agent Keyboard server ${esc(site.domain || site.id)} used before. Sign in with that account to send the site's notes, memory and settings to <b>${esc(to.host)}</b>. Only approve if you started this move.</p>
+  <h1>Move ${esc(site.domain || site.id)} to ${esc(to.host)}</h1>
+  <p>This is <b>${esc(req.get("host") ?? "")}</b>, the Agent Keyboard server behind the bar on <b>${esc(site.domain || site.id)}</b> until now. Sign in with the email and password you use in that bar to send the site's notes, memory and settings to <b>${esc(to.host)}</b>. Only approve if you started this move.</p>
   <form id="f">
     <label for="em">email</label><input id="em" type="email" autocomplete="username" required>
     <label for="pw">password</label><input id="pw" type="password" autocomplete="current-password" required>

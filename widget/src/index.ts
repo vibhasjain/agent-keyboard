@@ -341,8 +341,8 @@ function mount(): void {
 }
 
 // Moving this site to another instance (spec 19): its server's consent link lands here as
-// #ak_export=<return URL>. Signed in, approving is one tap; otherwise (or if it fails) the
-// server's password page takes over.
+// #ak_export=<return URL>. Signed in, approving is one tap; signed out, the bar asks for its sign-in
+// first. If the dry run or the approval fails, the server's password page takes over.
 let exportReturn = ''
 /** The dry run as a card at the end of the open transcript: its opt-ins as checkboxes, then
  *  Approve or Cancel. Resolves to the ticked opt-in keys, or null on Cancel. */
@@ -379,7 +379,16 @@ async function approveExport(ret: string): Promise<void> {
   const to = new URL(ret)
   if (to.protocol !== 'https:') return // never javascript: or the like
   const form = `${CONFIG.api}/export-consent?form=1&site=${site}&return=${encodeURIComponent(ret)}`
-  const token = await getToken()
+  let token = await getToken()
+  if (!token) {
+    // Not signed in to this bar: sign in right here (the transcript's login form), then carry on,
+    // rather than jumping to the server's own password page, which looks like a stranger's site.
+    patchUi({ mode: 'expanded' })
+    await new Promise<void>((ok) => {
+      const off = subscribe(() => getState().auth === 'authed' && (off(), ok()))
+    })
+    token = await getToken()
+  }
   const h = { headers: { Authorization: `Bearer ${token}` } }
   // The dry run and the opt-ins come from the server (spec 20 #7), shown in the transcript (exportCard).
   const p = token && (await fetch(`${CONFIG.api}/sites/${site}/export-preview?to=${to.host}`, h).then((r) => r.ok && r.json(), () => null))
