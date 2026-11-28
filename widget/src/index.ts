@@ -296,9 +296,9 @@ function mount(): void {
   })
 
   // data-summon: invisible until summoned — except mid-invite, where hiding
-  // would bury the set-a-password form the link just opened. With
+  // or a move's approval (#ak_export), where hiding would bury the form the link just opened. With
   // data-summon="signed-out", signed-in owners (or a handoff mid-sign-in) see it.
-  if (CONFIG.summon && !getPendingInvite() && !(CONFIG.summonSignedOut && signedIn)) host.style.display = 'none'
+  if (CONFIG.summon && !getPendingInvite() && !exportReturn && !(CONFIG.summonSignedOut && signedIn)) host.style.display = 'none'
 
   // ` / ~ summons and dismisses the whole widget. It's a typable character —
   // never hijack it while any field is focused, in the widget or on the host
