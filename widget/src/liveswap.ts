@@ -91,10 +91,11 @@ export async function showWhenLive(files: string[] | undefined, updated: (line: 
   if (!swappable && me === watching) updated(REFRESH)
 }
 
-// A newer job running (its stream would drop) asks for the refresh instead.
+// A newer job running (its stream would drop) asks for the refresh instead. A streaming session resting between
+// turns (idle) has nothing to drop: the reload re-attaches to it.
 function reload(updated: (line: string) => void): void {
-  const p = getState().job.phase
-  if (p === 'sending' || p === 'streaming') return updated(REFRESH)
+  const j = getState().job
+  if (j.phase === 'sending' || (j.phase === 'streaming' && !j.idle)) return updated(REFRESH)
   updated('live — reloading')
   setTimeout(() => location.reload(), 600)
 }
