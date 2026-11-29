@@ -62,6 +62,7 @@ export const ICON_PATHS: Record<string, string> = {
   chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" fill="none"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2" fill="none"/><path d="m3.5 7 8.5 6 8.5-6" fill="none"/>',
   copy: '<rect x="8" y="8" width="13" height="13" rx="2" fill="none"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" fill="none"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" fill="none"/><circle cx="12" cy="12" r="3" fill="none"/>',
   check: '<path d="M4.5 12.5 10 18 19.5 6.5" fill="none"/>',
   retry: '<path d="M20 12a8 8 0 1 1-2.5-5.8M20 3v4.5h-4.5" fill="none"/>',
   restart: '<path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5" fill="none"/><path d="M12 8v5l3 2" fill="none"/>',

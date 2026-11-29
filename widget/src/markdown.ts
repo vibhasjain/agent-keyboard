@@ -10,11 +10,13 @@ import { ICON_PATHS } from './dom'
 const COPY_CODE = `<button type="button" class="ak-copy-code" aria-label="Copy code" title="Copy"><svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="1.8" aria-hidden="true">${ICON_PATHS.copy}</svg></button>`
 
 /** A key card: a password field to save `name` (with a hint), or a masked value to reveal. */
+const keyBtn = (k: string, ic: string, label: string): string =>
+  `<button type="${k ? 'button' : 'submit'}" class="ak-icon-btn"${k ? ` data-k="${k}"` : ''} aria-label="${label}" title="${label}"><svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[ic]}</svg></button>`
 export const keyCard = (name: string, hint?: string, remove = false): string =>
   `<form class="ak-key" data-name="${name}"><b>${name}</b>${
     hint
-      ? `<input type="password" autocomplete="off" aria-label="${name}" placeholder="${hint}"><button class="ak-opt">Save</button>${remove ? '<button type="button" class="ak-opt" data-k="remove">Remove</button>' : ''}`
-      : '<code>••••••••</code><button type="button" class="ak-opt" data-k="view">View</button><button type="button" class="ak-opt" data-k="copy">Copy</button><button type="button" class="ak-opt" data-k="forget">Done, forget it</button>'
+      ? `<input type="password" autocomplete="off" aria-label="${name}" placeholder="${hint}">${keyBtn('', 'check', 'Save')}${remove ? keyBtn('remove', 'trash', 'Remove') : ''}`
+      : `<code>••••••••</code>${keyBtn('view', 'eye', 'View')}${keyBtn('copy', 'copy', 'Copy')}${keyBtn('forget', 'x', 'Done, forget it')}`
   }</form>`
 
 

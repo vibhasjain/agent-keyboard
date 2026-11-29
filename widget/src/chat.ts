@@ -537,8 +537,8 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
       const { value } = await api.secret(CONFIG.site, name, true)
       if (k === 'copy') {
         await navigator.clipboard.writeText(value)
-        b.textContent = 'Copied'
-        setTimeout(() => (b.textContent = 'Copy'), 1500)
+        b.replaceChildren(icon('check', 16))
+        setTimeout(() => b.replaceChildren(icon('copy', 16)), 1500)
       } else {
         card.dataset.mask = code!.textContent!
         code!.textContent = value
