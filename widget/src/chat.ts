@@ -8,7 +8,7 @@ import { CONFIG } from './config'
 import { clear as clearNode, el, icon, on, show } from './dom'
 import { chooseGuestDemo, getGuestDemoMessages, getGuestDemoRevision, isGuestDemo, resetGuestDemo, subscribeGuestDemo } from './guest-demo'
 import { beginRestart, clearAfterRestart, discoverJobs, endRestartAttempt, joinSandbox, getActiveFiles, getActivePrompt, getActiveThumbs, getClearEpoch, getLiveTurns, getPendingFollowups, getQueued, getSendEpoch, isBusy, reconcileLiveTurns, start, stop } from './jobstore'
-import { renderMarkdown, renderUserText } from './markdown'
+import { keyCard, renderMarkdown, renderUserText } from './markdown'
 import { getState, patchUi, subscribe, type Subagent, type TodoItem } from './state'
 
 export interface Chat {
@@ -302,7 +302,7 @@ const normOpt = (s: string): string => s.replace(/\s+/g, ' ').trim()
 function markAnsweredOptions(node: HTMLElement, answer: string | undefined): void {
   const picked = normOpt(answer ?? '')
   if (!picked) return
-  for (const button of node.querySelectorAll<HTMLButtonElement>('.ak-opt')) {
+  for (const button of node.querySelectorAll<HTMLButtonElement>('.ak-opts .ak-opt')) {
     const selected = normOpt(button.dataset.send || button.textContent || '') === picked
     button.disabled = true
     button.classList.toggle('selected', selected)
@@ -408,7 +408,8 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
   const logoutItem = menuItem('logout', 'Log out')
   const demoResetItem = menuItem('restart', 'Start tour over')
   const sandboxBox = el('div') // the live site's open sandboxes, filled on open
-  menu.append(identity, sandboxBox, notesItem, stopItem, restartItem, compactItem, refreshItem, logoutItem, demoResetItem)
+  const keysBox = el('div') // the site's key names (spec 37), filled on open
+  menu.append(identity, sandboxBox, keysBox, notesItem, stopItem, restartItem, compactItem, refreshItem, logoutItem, demoResetItem)
   show(menu, false)
 
   const scroll = el('div', 'ak-ov-scroll')
@@ -452,7 +453,8 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
       show(demoResetItem, guest) // no Login item: the form is already in the footer
       refreshBusyMenu()
       clearNode(sandboxBox)
-      if (!guest && email) void fillSandboxes()
+      clearNode(keysBox)
+      if (!guest && email) void fillSandboxes(), void fillKeys()
     }
   }
   // Sandbox switcher: tap one to join it (signed in there via a handoff).
@@ -486,6 +488,81 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
       on(item, 'click', () => void joinSandbox(sb.url))
       list.append(item)
     }
+  }
+  // Keys (spec 37): names only; paste to replace, or remove. Collapsed like the sandboxes.
+  const fillKeys = async () => {
+    const { env } = await api.secrets(CONFIG.site).catch(() => ({ env: [] as string[] }))
+    if (!menuOpen || !env.length) return
+    const list = el('div', 'ak-sb-list', (n) => (n.innerHTML = env.map((k) => keyCard(k, 'Paste to replace', true)).join('')))
+    show(list, false)
+    const toggle = menuItem('chevron-down', `Keys (${env.length})`, 'Keys saved for the agent. Values are never shown.')
+    on(toggle, 'click', () => show(list, !!list.style.display))
+    keysBox.replaceChildren(toggle, list)
+  }
+  // A key card's form saves (in the transcript it then tells the agent), its buttons reveal or remove.
+  const keyForm = (announce: boolean) => async (e: Event) => {
+    const f = e.target as HTMLFormElement
+    if (!f.matches?.('.ak-key')) return
+    e.preventDefault()
+    const input = f.querySelector('input')!
+    const name = f.dataset.name!
+    if (!input.value.trim()) return
+    try {
+      await api.saveSecret(CONFIG.site, name, input.value)
+      input.value = ''
+      input.placeholder = 'Saved'
+      if (announce) start({ text: `${name} saved`, page: location.pathname })
+    } catch (err) {
+      input.placeholder = `Not saved (${(err as { status?: number }).status ?? 'offline'})`
+    }
+  }
+  const keyButton = async (b: HTMLButtonElement) => {
+    const card = b.closest<HTMLElement>('.ak-key')!
+    const name = card.dataset.name!
+    const code = card.querySelector('code')
+    const k = b.dataset.k
+    try {
+      if (k === 'remove' || k === 'forget') {
+        await api.secret(CONFIG.site, name, k === 'forget', 'DELETE')
+        if (code) code.textContent = 'forgotten'
+        card.querySelectorAll('button').forEach((x) => (x.disabled = true))
+        if (k === 'remove') card.remove()
+        return
+      }
+      if (k === 'view' && card.dataset.mask) {
+        code!.textContent = card.dataset.mask
+        delete card.dataset.mask
+        return
+      }
+      const { value } = await api.secret(CONFIG.site, name, true)
+      if (k === 'copy') {
+        await navigator.clipboard.writeText(value)
+        b.textContent = 'Copied'
+        setTimeout(() => (b.textContent = 'Copy'), 1500)
+      } else {
+        card.dataset.mask = code!.textContent!
+        code!.textContent = value
+      }
+    } catch {
+      if (code) code.textContent = 'expired'
+    }
+  }
+  on(listEl, 'submit', keyForm(true))
+  on(keysBox, 'submit', keyForm(false))
+  on(keysBox, 'click', (e) => {
+    const b = (e.target as HTMLElement).closest?.('button[data-k]') as HTMLButtonElement | null
+    if (b) void keyButton(b)
+  })
+  // Fill the reveal cards' last 4 (or "expired") once they're on screen.
+  const fillCards = () => {
+    const cards = [...listEl.querySelectorAll<HTMLElement>('.ak-key code')]
+    if (cards.length && !isGuestDemo())
+      api.secrets(CONFIG.site).then(({ out }) => {
+        for (const c of cards) {
+          const o = out.find((x) => x.name === c.parentElement!.dataset.name)
+          c.textContent = o ? '••••' + o.last4 : 'expired'
+        }
+      }, () => {})
   }
   on(settings, 'click', (e) => {
     e.stopPropagation()
@@ -1027,7 +1104,9 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
       )
       return
     }
-    const btn = (e.target as HTMLElement)?.closest?.('.ak-opt') as HTMLButtonElement | null
+    const key = (e.target as HTMLElement)?.closest?.('.ak-key button[data-k]') as HTMLButtonElement | null
+    if (key) return void keyButton(key)
+    const btn = (e.target as HTMLElement)?.closest?.('.ak-opts .ak-opt') as HTMLButtonElement | null
     if (!btn || btn.disabled) return
     const text = (btn.dataset.send || btn.textContent || '').trim()
     if (!text) return
@@ -1093,6 +1172,7 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
     if (key !== renderedKey) {
       rebuildStatic()
       renderedKey = key
+      fillCards()
     }
     updateLive()
     // Force-scroll to a just-sent message even if the user had scrolled up

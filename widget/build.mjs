@@ -66,7 +66,8 @@ async function bundle(entry, outfile, gzipBudgetKB, extra = {}) {
 // 41.1: the corner typewriter at 3x (78x42, 64 colours) so it's crisp on phones (~1.4 KB, 2026-11-28).
 // 41.2: a copy button on chat code blocks (~0.05 KB, 2026-11-28).
 // 41.3: re-send messages a server restart cut off (~0.1 KB, 2026-11-28).
-await bundle('src/index.ts', 'dist/widget.js', 41.3)
+// 42.35: key cards to save or reveal a secret without the chat, and a Keys list in the menu (spec 37, ~1 KB, 2026-11-29).
+await bundle('src/index.ts', 'dist/widget.js', 42.35)
 await bundle('src/demo/index.ts', 'dist/demo.js', 45)
 
 // The notes editor (Milkdown Crepe), lazy-loaded by the widget only when Notes

@@ -634,6 +634,11 @@ button::-moz-focus-inner{ border:0; }
   border-color:color-mix(in srgb,var(--ak-accent) 68%,transparent); background:color-mix(in srgb,var(--ak-accent) 13%,transparent);
 }
 
+/* ---- key cards (\`\`\`secret / \`\`\`reveal, spec 37) ---- */
+.ak-key{ display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin:4px 0 8px; }
+.ak-key b{ flex-basis:100%; font-family:var(--ak-mono); font-size:12px; color:var(--ak-ink2); }
+.ak-key input, .ak-key code{ flex:1 1 160px; min-width:0; font:12.5px var(--ak-mono); color:var(--ak-ink); background:transparent; border:1px solid var(--ak-line); border-radius:8px; padding:7px 10px; overflow-wrap:anywhere; }
+
 @media (pointer:coarse){
   .ak-opt{ min-height:44px; padding:10px 12px; }
   .ak-menu-item{ min-height:44px; }

@@ -9,6 +9,15 @@ import { ICON_PATHS } from './dom'
 // Corner copy button on code blocks; chat.ts's delegated click copies the block.
 const COPY_CODE = `<button type="button" class="ak-copy-code" aria-label="Copy code" title="Copy"><svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="1.8" aria-hidden="true">${ICON_PATHS.copy}</svg></button>`
 
+/** A key card: a password field to save `name` (with a hint), or a masked value to reveal. */
+export const keyCard = (name: string, hint?: string, remove = false): string =>
+  `<form class="ak-key" data-name="${name}"><b>${name}</b>${
+    hint
+      ? `<input type="password" autocomplete="off" aria-label="${name}" placeholder="${hint}"><button class="ak-opt">Save</button>${remove ? '<button type="button" class="ak-opt" data-k="remove">Remove</button>' : ''}`
+      : '<code>••••••••</code><button type="button" class="ak-opt" data-k="view">View</button><button type="button" class="ak-opt" data-k="copy">Copy</button><button type="button" class="ak-opt" data-k="forget">Done, forget it</button>'
+  }</form>`
+
+
 function escape(s: string): string {
   return s
     .replace(/&/g, '&amp;')
@@ -129,6 +138,12 @@ export function renderMarkdown(src: string): string {
           )
           continue
         }
+      }
+      // ```secret NAME / ```reveal NAME → a key card (chat.ts): the value never passes through the chat.
+      const name = body[0]?.trim() ?? ''
+      if ((info === 'secret' || info === 'reveal') && /^[A-Z][A-Z0-9_]{0,63}$/.test(name)) {
+        out.push(info === 'secret' ? keyCard(name, body.slice(1).join(' ').trim() || 'Paste it here') : keyCard(name))
+        continue
       }
       out.push(`<pre>${COPY_CODE}<code>${body.join('\n')}</code></pre>`)
       continue
