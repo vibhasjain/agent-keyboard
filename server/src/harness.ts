@@ -274,7 +274,7 @@ KNOBS.push({
     }
     return out;
   },
-  describe: `"env": {"NAME": "value", …} — extra environment variables for your shell, e.g. {"SUPABASE_ACCESS_TOKEN": "sbp_…"} logs the supabase CLI into this site's own Supabase account (the owner pastes the token; never print it back)`,
+  describe: `"env": {"NAME": "value", …} — extra environment variables for your shell, e.g. {"SUPABASE_ACCESS_TOKEN": "sbp_…"} logs the supabase CLI into this site's own Supabase account (the user saves it with a \`secret NAME\` card, never in the chat; never print it back)`,
 });
 
 // ponytail: duplicated (not imported) from cron.ts's own per-field checks —

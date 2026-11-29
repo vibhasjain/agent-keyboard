@@ -270,6 +270,15 @@ export const api = {
   uploadFile: (siteId: string, file: Blob, filename: string, onProgress?: (p: number) => void): Promise<UploadResult> =>
     xhrUpload(url(`/sites/${encodeURIComponent(siteId)}/uploads`), 'file', file, filename, onProgress),
 
+  /** Spec 37: key names (never values) in the site's env, and the agent's reveal-able values. */
+  secrets: (siteId: string): Promise<{ env: string[]; out: { name: string; last4: string }[] }> =>
+    jsonFetch(`/sites/${encodeURIComponent(siteId)}/secrets`),
+  saveSecret: (siteId: string, name: string, value: string): Promise<unknown> =>
+    jsonFetch(`/sites/${encodeURIComponent(siteId)}/secrets`, { method: 'POST', body: JSON.stringify({ name, value }) }),
+  /** DELETE a saved key, or (out) forget a revealed value; GET (out) reveals one. */
+  secret: (siteId: string, name: string, out: boolean, method = 'GET'): Promise<{ value: string }> =>
+    jsonFetch(`/sites/${encodeURIComponent(siteId)}/secrets/${out ? 'out/' : ''}${name}`, { method }),
+
   realtimeToken: (): Promise<RealtimeToken> => jsonFetch(`/realtime/token`, { method: 'POST' }),
 }
 

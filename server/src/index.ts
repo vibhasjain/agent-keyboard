@@ -44,6 +44,8 @@ import { startJobsCron } from "./cron.js";
 import { mintRealtimeToken } from "./realtime.js";
 import { browserTasksRouter, closeAllBrowserTasks } from "./browser.js";
 import { ringRouter } from "./ring.js";
+import { SECRET_NAME, delOut, getOut, listOut, putOut } from "./secrets.js";
+import { loadHarness, saveSettings } from "./harness.js";
 import { disconnect, listServers, mcpAuthEnabled, mcpAuthRouter, startSignIn, validName } from "./mcpauth.js";
 import { runChecks, setupRouter } from "./setup.js";
 import { keepTranscripts, seedCodexConfig, seedSkills } from "./skills.js";
@@ -787,6 +789,75 @@ app.post("/sites/:siteId/mcp-servers", authed, async (req, res) => {
 app.delete("/sites/:siteId/mcp-servers/:name", authed, (req, res) => {
   const o = mcpOwner(req, res);
   if (o) res.json({ removed: disconnect(o.key, req.params.name ?? "") });
+});
+
+/**
+ * Spec 37: keys in and out of the bar without passing through the chat. A `secret NAME`
+ * card saves into the site's env (the live site's, for a sandbox); a `reveal NAME` card
+ * fetches a value the agent piped into /secrets/out. Signed-in people only, never the
+ * agent; on a guest site only an owner. Values are never logged or written to the conversation.
+ */
+function secretsUser(req: Request, res: Response): { site: Site; email: string } | null {
+  const site = getSite(req.params.siteId ?? "");
+  if (!site) return void res.status(404).json({ error: "unknown site" }), null;
+  if (denySite(req, res, site.id)) return null;
+  const user = authedUser(req);
+  const email = user?.email ?? "";
+  if (!user || user.id === "internal" || user.id === "relay" || !email.includes("@")) return void res.status(403).json({ error: "sign in to the bar" }), null;
+  if (site.guest && !isOwnerEmail(email)) return void res.status(403).json({ error: "only the site's owner can manage its keys" }), null;
+  return { site, email };
+}
+const envSite = (site: Site) => site.sandboxOf?.id ?? site.id;
+const mayReveal = (o: { for?: string }, email: string) => !o.for || o.for === email || isOwnerEmail(email);
+app.get("/sites/:siteId/secrets", authed, async (req, res) => {
+  const u = secretsUser(req, res);
+  if (!u) return;
+  res.json({
+    env: Object.keys((await loadHarness(envSite(u.site))).env),
+    out: listOut(u.site.id).filter((o) => mayReveal(o, u.email)).map(({ for: _, ...o }) => o),
+  });
+});
+app.post("/sites/:siteId/secrets", authed, async (req, res) => {
+  const u = secretsUser(req, res);
+  if (!u) return;
+  const { name, value } = (req.body ?? {}) as Record<string, unknown>;
+  if (typeof name !== "string" || !SECRET_NAME.test(name)) return void res.status(400).json({ error: "name must be A-Z, 0-9 and _ (starting with a letter)" });
+  if (typeof value !== "string" || !value.trim() || value.length > 8192) return void res.status(400).json({ error: "value required (up to 8 KB)" });
+  const id = envSite(u.site);
+  await saveSettings(id, { env: { ...(await loadHarness(id)).env, [name]: value.trim() } });
+  res.json({ saved: name });
+});
+app.delete("/sites/:siteId/secrets/:name", authed, async (req, res) => {
+  const u = secretsUser(req, res);
+  if (!u) return;
+  const id = envSite(u.site);
+  const { [req.params.name ?? ""]: gone, ...env } = (await loadHarness(id)).env;
+  if (gone !== undefined) await saveSettings(id, { env });
+  res.json({ removed: gone !== undefined });
+});
+// The agent pipes the value in as the raw body, so it never shows in its own output.
+app.post("/sites/:siteId/secrets/out", authed, express.raw({ type: () => true, limit: "8kb" }), (req, res) => {
+  const site = getSite(req.params.siteId ?? "");
+  if (!site || authedUser(req)?.id !== "internal") return void res.status(403).json({ error: "the agent's internal secret only" });
+  const name = String(req.query.name ?? "");
+  const value = Buffer.isBuffer(req.body) ? req.body.toString("utf8").replace(/\r?\n$/, "") : "";
+  if (!SECRET_NAME.test(name) || !value) return void res.status(400).json({ error: "?name=NAME (A-Z, 0-9, _) and the value as the body" });
+  putOut(site.id, name, value, lastSender.get(site.id), req.query.keep === "true" || req.query.keep === "1");
+  res.json({ stored: name, card: "```reveal\n" + name + "\n```" });
+});
+app.get("/sites/:siteId/secrets/out/:name", authed, (req, res) => {
+  const u = secretsUser(req, res);
+  if (!u) return;
+  const o = getOut(u.site.id, req.params.name ?? "");
+  res.set("Cache-Control", "no-store");
+  if (!o || !mayReveal(o, u.email)) return void res.status(404).json({ error: "expired or not yours" });
+  res.json({ value: o.v });
+});
+app.delete("/sites/:siteId/secrets/out/:name", authed, (req, res) => {
+  const u = secretsUser(req, res);
+  if (!u) return;
+  const o = getOut(u.site.id, req.params.name ?? "");
+  res.json({ removed: !!o && mayReveal(o, u.email) && delOut(u.site.id, req.params.name ?? "") });
 });
 
 // Spec 23: a hosted instance's agent sends a bug report (only after the user
