@@ -113,10 +113,10 @@ owner's site ──<script src="…/widget.js" data-site="mysite">──┐
   turns get the servers through a local proxy `/mcp-proxy/<site>/<name>` that adds and refreshes the bearer.
 - **Keys in and out of the bar** (spec 37, `server/src/secrets.ts`) — tokens never go through the chat. A reply's fenced
   `secret NAME` block becomes a password card: `POST /sites/:id/secrets` (a signed-in person, owner-only on guest sites) writes
-  `env[NAME]` in the site's settings (a sandbox's go to its live site) and the bar sends "NAME saved"; `GET` lists names, `DELETE …/:name`
+  `env[NAME]` in the site's settings (a sandbox's go to its live site; replacing or removing an existing key is owner-only) and the bar sends "NAME saved"; `GET` lists names, `DELETE …/:name`
   removes one (the settings menu's Keys list). The agent pipes a value it hands over into `POST /sites/:id/secrets/out?name=&keep=`
-  (internal secret; AES-GCM sealed in `/data/agent-keyboard/secrets-out.enc`, 24 h unless `keep`, for whoever sent the site's latest
-  message) and posts a `reveal NAME` block: a masked card whose View/Copy fetch `GET …/secrets/out/:name` (no-store) only on tap.
+  (internal secret; AES-GCM sealed in `/data/agent-keyboard/secrets-out.enc`, 24 h unless `keep`, for the requester of the running turn,
+  `&for=` picks among running senders) and posts a `reveal NAME` block: a masked card whose View/Copy fetch `GET …/secrets/out/:name` (no-store) only on tap.
 - **Hosted feedback** (spec 23) — on a hosted Sprite (`AK_FEEDBACK_KEY` set by the control plane), the agent may, only when the user
   asks and confirms, `POST /sites/:id/feedback` (internal secret). That goes to the control plane's `/cloud/feedback`, then to this server's
   `POST /sites/halo/feedback-inbox` (`x-ak-feedback` = `AK_FEEDBACK_INBOX_SECRET`), which writes a note in the **Feedback** folder plus a
