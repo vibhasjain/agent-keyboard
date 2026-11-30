@@ -238,6 +238,14 @@ app you're using via its own git repo. When editing, describe the **shipped** pr
   -H "Content-Type: application/json" -d '{"note":"<note name>","message":"<what shipped / what we decided>"}'`. It emails the
   sender (subject and body carry the `fb_` id) and posts the update, with the id, into the reporting site's chat via the control plane.
   Every report also gets an acknowledgement email with its id when it arrives.
+- **Release notes to hosted sites** (spec 38) — only when an admin asks to tag a release: `gh release create vX.Y.Z -R vibhasjain/agent-keyboard
+  --title "<name>" --notes "<what's new, for site agents>"` (show the admin the notes and confirm first). Publishing pings the control plane;
+  each hosted site with auto-update on (or updated by hand later) gets the notes once, as a message its agent reads to suggest or prepare (never ship) changes.
+  **Ask every time:** after any push to `main` that touches `server/` or `widget/` (yours, or a sandbox's: on live's `[Published]` turn; the sandbox's
+  own agent doesn't ask), end your reply by asking
+  the requester whether to send release notes, as an `options` block ("Tag a release with notes" / "Not now"). If yes, draft them from what's changed
+  since the last release (`gh release view -R vibhasjain/agent-keyboard --json tagName`, then `git log <tag>..origin/main -- server widget`),
+  written for site agents (new features they could use, not internal fixes), and confirm before publishing.
 - **Docs (Notes)** — product docs live in Notes (`.tmp/notes/`, folders in `.order.json`). **Living docs** describe how
   the product works today; **Incremental docs** hold one PRD/tech spec per change, with a status line on top (open /
   🟡 partly done / ✅ done + date + commit). When you implement an incremental doc, in the same job mark its status and
