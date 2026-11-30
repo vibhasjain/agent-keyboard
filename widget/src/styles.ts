@@ -637,6 +637,7 @@ button::-moz-focus-inner{ border:0; }
 /* ---- key cards (\`\`\`secret / \`\`\`reveal, spec 37) ---- */
 .ak-key{ display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin:4px 0 8px; }
 .ak-key .ak-icon-btn{ width:32px; height:32px; }
+.ak-key .ak-icon-btn[data-armed]{ color:#f97066; border-color:#f97066; }
 .ak-key b{ flex-basis:100%; font-family:var(--ak-mono); font-size:12px; color:var(--ak-ink2); }
 .ak-key input, .ak-key code{ flex:1 1 160px; min-width:0; font:12.5px var(--ak-mono); color:var(--ak-ink); background:transparent; border:1px solid var(--ak-line); border-radius:8px; padding:7px 10px; overflow-wrap:anywhere; }
 

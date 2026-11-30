@@ -503,6 +503,11 @@ export function listActive(siteId?: string, pageSlug?: string): JobSnapshot[] {
   return out;
 }
 
+/** Distinct senders of a site's running turns (spec 37: who a revealed value is for). */
+export function runningSenders(siteId: string): string[] {
+  return [...new Set([...registry.values()].filter((j) => j.siteId === siteId && j.status === "running" && j.sender).map((j) => j.sender))];
+}
+
 /** Republish the current status line when a site's browser reachability flips.
  *  The detector calls this only on boolean changes. */
 export function publishBrowserStatus(siteId: string): void {

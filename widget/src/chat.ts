@@ -513,7 +513,8 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
       input.placeholder = 'Saved'
       if (announce) start({ text: `${name} saved`, page: location.pathname })
     } catch (err) {
-      input.placeholder = `Not saved (${(err as { status?: number }).status ?? 'offline'})`
+      const st = (err as { status?: number }).status
+      input.placeholder = st === 403 ? 'Only an owner can replace it' : `Not saved (${st ?? 'offline'})`
     }
   }
   const keyButton = async (b: HTMLButtonElement) => {
@@ -521,6 +522,14 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
     const name = card.dataset.name!
     const code = card.querySelector('code')
     const k = b.dataset.k
+    // Removing a saved key can't be undone: the first tap only arms the button.
+    if (k === 'remove' && !b.dataset.armed) {
+      b.dataset.armed = '1'
+      const say = (t: string) => (b.title = t, b.setAttribute('aria-label', t))
+      say(`Tap again to remove ${name}`)
+      setTimeout(() => (delete b.dataset.armed, say('Remove')), 3000)
+      return
+    }
     try {
       if (k === 'remove' || k === 'forget') {
         await api.secret(CONFIG.site, name, k === 'forget', 'DELETE')
@@ -543,8 +552,10 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
         card.dataset.mask = code!.textContent!
         code!.textContent = value
       }
-    } catch {
+    } catch (err) {
       if (code) code.textContent = 'expired'
+      const input = card.querySelector('input')
+      if (input) input.placeholder = (err as { status?: number }).status === 403 ? 'Only an owner can remove it' : 'Not removed (offline)'
     }
   }
   on(listEl, 'submit', keyForm(true))

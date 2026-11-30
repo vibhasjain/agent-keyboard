@@ -1,7 +1,7 @@
 // Spec 37: keys in and out of the bar. Real routes, a stubbed Supabase /auth/v1/user.
 //   node --import tsx src/dev/secrets-check.ts
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const port = 19_000 + (process.pid % 1_000);
@@ -18,6 +18,8 @@ process.env.SITES = JSON.stringify([
   { id: "s", repo: "https://github.com/example/s.git", branch: "main", domain: "s.example.com" },
   { id: "g", repo: "https://github.com/example/g.git", branch: "main", domain: "g.example.com", guest: true },
 ]);
+mkdirSync(`${dir}/agent-keyboard`, { recursive: true });
+writeFileSync(`${dir}/agent-keyboard/allowed-emails.json`, JSON.stringify(["mate@example.com"]));
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input);
@@ -25,10 +27,13 @@ globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestIni
   const auth = new Headers(init?.headers).get("authorization");
   return auth === "Bearer o.w.n"
     ? new Response(JSON.stringify({ id: "u1", email: "owner@example.com" }), { status: 200 })
-    : new Response("{}", { status: 401 });
+    : auth === "Bearer t.e.a"
+      ? new Response(JSON.stringify({ id: "u2", email: "mate@example.com" }), { status: 200 })
+      : new Response("{}", { status: 401 });
 }) as typeof fetch;
 
 await import("../index.js");
+const { startJob } = await import("../jobs.js");
 await new Promise((r) => setTimeout(r, 300));
 const base = `http://127.0.0.1:${port}`;
 const owner = { Authorization: "Bearer o.w.n", "Content-Type": "application/json" };
@@ -50,10 +55,31 @@ assert.equal((await call("/sites/s/secrets", { method: "POST", headers: { ...own
 // The agent can't write keys through this route (it isn't a signed-in person).
 assert.equal((await call("/sites/s/secrets", { method: "POST", headers: { ...internal, "Content-Type": "application/json" }, body: JSON.stringify({ name: "A", value: "x" }) })).status, 403);
 
+// Teammates may add a key but not replace or remove one.
+const mate = { ...owner, Authorization: "Bearer t.e.a" };
+{
+  assert.equal((await call("/sites/s/secrets", { headers: mate })).status, 200);
+  assert.equal((await call("/sites/s/secrets", { method: "POST", headers: mate, body: JSON.stringify({ name: "API_KEY", value: "evil" }) })).status, 403);
+  assert.equal((await call("/sites/s/secrets/API_KEY", { method: "DELETE", headers: mate })).status, 403);
+  assert.equal((await call("/sites/s/secrets", { method: "POST", headers: mate, body: JSON.stringify({ name: "MATE_KEY", value: "m" }) })).status, 200);
+  assert.equal(JSON.parse(readFileSync(join(dir, "agent-keyboard/sites/s/settings.json"), "utf8")).env.API_KEY, VALUE);
+}
+
+// Out is tied to the requester of the running turn (none → 409), never to the site's latest message.
+assert.equal((await call("/sites/s/secrets/out?name=TOKEN", { method: "POST", headers: internal, body: VALUE })).status, 409);
+let release = () => {};
+const hold = (sender: string) => startJob({ siteId: "s", prompt: "x", page: "/", sender, makeGen: async function* () { await new Promise<void>((r) => (release = r)); } });
+// The bug this guards: B's message arrives (queued) while A's turn runs; A's piped value must still be A's.
+const jobA = await hold("owner@example.com"), jobB = await hold("mate@example.com");
+const until = async (f: () => boolean) => { for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 20)); };
+await until(() => jobA.status === "running");
+assert.equal(jobB.status, "queued");
+assert.equal((await call("/sites/s/secrets/out?name=TOKEN&for=mate@example.com", { method: "POST", headers: internal, body: VALUE })).status, 409, "a queued sender can't be picked");
 // Out: only the agent stores; the value is fetched on demand, no-store; forget works.
 assert.equal((await call("/sites/s/secrets/out?name=TOKEN", { method: "POST", headers: { Authorization: owner.Authorization }, body: "x" })).status, 403);
 r = await call("/sites/s/secrets/out?name=TOKEN", { method: "POST", headers: internal, body: VALUE + "\n" });
 assert.equal(r.status, 200);
+assert.notEqual((await call("/sites/s/secrets/out/TOKEN", { headers: mate })).status, 200, "B (queued, latest sender) can't reveal A's value");
 assert.ok(!(await r.text()).includes(VALUE));
 assert.ok(!readFileSync(join(dir, "agent-keyboard/secrets-out.enc")).toString("latin1").includes(VALUE), "sealed on disk");
 r = await call("/sites/s/secrets", { headers: owner });

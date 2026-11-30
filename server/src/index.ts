@@ -57,6 +57,7 @@ import {
   appendToJob,
   jobSnapshot,
   listActive,
+  runningSenders,
   jobForIdem,
   runningResumeInputs,
   publishBrowserStatus,
@@ -823,13 +824,16 @@ app.post("/sites/:siteId/secrets", authed, async (req, res) => {
   const { name, value } = (req.body ?? {}) as Record<string, unknown>;
   if (typeof name !== "string" || !SECRET_NAME.test(name)) return void res.status(400).json({ error: "name must be A-Z, 0-9 and _ (starting with a letter)" });
   if (typeof value !== "string" || !value.trim() || value.length > 8192) return void res.status(400).json({ error: "value required (up to 8 KB)" });
-  const id = envSite(u.site);
-  await saveSettings(id, { env: { ...(await loadHarness(id)).env, [name]: value.trim() } });
+  const id = envSite(u.site), env = (await loadHarness(id)).env;
+  // Teammates may add a key; replacing one (or removing it, below) can break the agent, so only an owner may.
+  if (name in env && !isOwnerEmail(u.email)) return void res.status(403).json({ error: "only an owner can replace a saved key" });
+  await saveSettings(id, { env: { ...env, [name]: value.trim() } });
   res.json({ saved: name });
 });
 app.delete("/sites/:siteId/secrets/:name", authed, async (req, res) => {
   const u = secretsUser(req, res);
   if (!u) return;
+  if (!isOwnerEmail(u.email)) return void res.status(403).json({ error: "only an owner can remove a saved key" });
   const id = envSite(u.site);
   const { [req.params.name ?? ""]: gone, ...env } = (await loadHarness(id)).env;
   if (gone !== undefined) await saveSettings(id, { env });
@@ -842,7 +846,12 @@ app.post("/sites/:siteId/secrets/out", authed, express.raw({ type: () => true, l
   const name = String(req.query.name ?? "");
   const value = Buffer.isBuffer(req.body) ? req.body.toString("utf8").replace(/\r?\n$/, "") : "";
   if (!SECRET_NAME.test(name) || !value) return void res.status(400).json({ error: "?name=NAME (A-Z, 0-9, _) and the value as the body" });
-  putOut(site.id, name, value, lastSender.get(site.id), req.query.keep === "true" || req.query.keep === "1");
+  // Tie it to the requester of the turn doing the piping, not the site's latest message (another page's, or a
+  // queued one, may be newer). &for= picks among several running turns.
+  const running = runningSenders(site.id), want = String(req.query.for ?? "").toLowerCase();
+  const to = want ? running.find((e) => e.toLowerCase() === want) : running.length === 1 ? running[0] : undefined;
+  if (!to) return void res.status(409).json({ error: want ? `${want} has no running turn on this site` : running.length ? "several people's turns are running: add &for=<the requester's email>" : "no running turn to tie this to" });
+  putOut(site.id, name, value, to, req.query.keep === "true" || req.query.keep === "1");
   res.json({ stored: name, card: "```reveal\n" + name + "\n```" });
 });
 app.get("/sites/:siteId/secrets/out/:name", authed, (req, res) => {
