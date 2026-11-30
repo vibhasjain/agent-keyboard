@@ -69,7 +69,8 @@ async function bundle(entry, outfile, gzipBudgetKB, extra = {}) {
 // 42.35: key cards to save or reveal a secret without the chat, and a Keys list in the menu (spec 37, ~1 KB, 2026-11-29).
 // 42.5: icon buttons on the key cards (~0.15 KB, 2026-11-29).
 // 42.65: Remove asks for a second tap; owner-only replace/remove messages on the key cards (~0.1 KB, 2026-11-30).
-await bundle('src/index.ts', 'dist/widget.js', 42.65)
+// 42.85: exact Lucide icon paths, matching anymcp's bar (~0.1 KB, 2026-11-30).
+await bundle('src/index.ts', 'dist/widget.js', 42.85)
 await bundle('src/demo/index.ts', 'dist/demo.js', 45)
 
 // The notes editor (Milkdown Crepe), lazy-loaded by the widget only when Notes
