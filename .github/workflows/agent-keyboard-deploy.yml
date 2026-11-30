@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
     paths: ["server/**", "widget/**"]
+  release:
+    types: [published]
   workflow_dispatch: {}
 
 permissions:
@@ -10,6 +12,7 @@ permissions:
 
 jobs:
   deploy:
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     concurrency: agent-keyboard-deploy
     steps:
@@ -31,7 +34,8 @@ jobs:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
 
   # Managed Sprites (agent-keyboard-cloud) reinstall from GitHub, so tell the control plane right away
-  # instead of waiting for its hourly pass. No secret (forks) → skipped.
+  # instead of waiting for its hourly pass. A published release pings too: auto-updating Sprites' agents get its notes (spec 38).
+  # No secret (forks) → skipped.
   sprites:
     runs-on: ubuntu-latest
     steps:
@@ -44,6 +48,7 @@ jobs:
   # Public image for one-click installs (Notes: 11 One-click self-host). Installer-made
   # instances run ghcr.io/<owner>/agent-keyboard:latest and "update yourself" redeploys it.
   image:
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     permissions:
       contents: read
