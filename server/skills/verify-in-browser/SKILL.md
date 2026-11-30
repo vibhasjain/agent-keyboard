@@ -39,6 +39,38 @@ NODE
 Then use the Read tool on `/tmp/verify.png` to inspect the render, and describe
 what you saw in your reply ("verified — the hero is amber now").
 
+## Accessibility check (axe-core)
+
+After a visual change, also run axe at phone and desktop widths. It's injected from a CDN only for the
+test run, so the site gets no dependency. Same server and trap as above, all in one command:
+
+```bash
+AK_PAGE_URL="http://localhost:4173/index.html" NODE_PATH="$(npm root -g)" node <<'NODE'
+const { chromium } = require('playwright')
+;(async () => {
+  const browser = await chromium.launch({ headless: true })
+  try {
+    for (const width of [390, 1280]) {
+      const page = await browser.newPage({ viewport: { width, height: 844 } })
+      await page.goto(process.env.AK_PAGE_URL, { waitUntil: 'networkidle' })
+      await page.addScriptTag({ url: 'https://cdnjs.cloudflare.com/ajax/libs/axe-core/4.10.2/axe.min.js' })
+      const { violations } = await page.evaluate(() => axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'best-practice'] }))
+      console.log(`${width}px: ${violations.length} violation(s)`)
+      for (const v of violations) console.log(`- [${v.impact}] ${v.id}: ${v.help} (${v.nodes.length}x, e.g. ${v.nodes[0].target.join(' ')})`)
+      await page.close()
+    }
+  } finally {
+    await browser.close()
+  }
+})().catch((error) => { console.error(error); process.exit(1) })
+NODE
+```
+
+Fix critical and serious violations your change introduced (contrast, labels, names, zoom). Mention any
+pre-existing ones to the owner instead of fixing them unasked; some are deliberate. For a flow (sign-in,
+a form, a menu), drive it with Playwright clicks at both widths and run axe again on the resulting state.
+`ui-ux-rules` explains the rules behind each finding.
+
 Rules:
 
 - **Run the whole block as ONE command** so the trap can do its job — the trap
