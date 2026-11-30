@@ -59,7 +59,7 @@
 .akn-list .akn-folder { margin-top: 6px; }
 .akn-list .akn-del { flex: none; padding: 7px 6px; color: #6f6a61; line-height: 0; opacity: 0; }
 .akn-list li:hover .akn-del, .akn-list .akn-del:focus-visible { opacity: 1; }
-.akn-list .akn-del:hover { background: none; color: #f97066; }
+.akn-list .akn-del:hover, .akn-list .akn-del[data-armed] { background: none; color: #f97066; opacity: 1; }
 .akn-list .akn-restore:hover { color: #f5f1ea; }
 @media (hover: none) { .akn-list .akn-del { opacity: 1; } }
 .akn-list .akn-folder button:not(.akn-toggle):not(.akn-del) { display: flex; align-items: center; gap: 8px; padding-left: 5px; color: #f5f1ea; } /* name stays in line with its notes (30px) */

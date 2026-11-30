@@ -404,6 +404,15 @@ export async function open(opts: NotesOptions): Promise<void> {
     status.textContent = text
     status.className = 'akn-status' + (err ? ' err' : '')
   }
+  // Deleting takes a second tap within 3 s (like the bar's key cards), not the browser's confirm(): repeated ones grow a
+  // "stop this page's dialogs" checkbox, unlabeled in some browsers.
+  const tapAgain = (b: HTMLElement, msg: string) => {
+    if (b.dataset.armed) return true
+    b.dataset.armed = '1'
+    setStatus(msg)
+    setTimeout(() => delete b.dataset.armed, 3000)
+    return false
+  }
 
   const renderList = (renaming?: string) => {
     list.replaceChildren()
@@ -578,7 +587,8 @@ export async function open(opts: NotesOptions): Promise<void> {
     del.title = archived ? 'Delete note' : 'Archive note'
     del.setAttribute('aria-label', `${archived ? 'Delete' : 'Archive'} note ${name}`)
     del.append(icon(archived ? 'trash' : 'archive', 14))
-    del.onclick = () => void (archived ? deleteNote(name) : archiveNote(name))
+    del.onclick = () =>
+      void (archived ? tapAgain(del, `Tap again to delete "${name}". This can't be undone.`) && deleteNote(name) : archiveNote(name))
     li.append(b)
     if (archived) {
       const undo = h('button', 'akn-del akn-restore')
@@ -659,7 +669,7 @@ export async function open(opts: NotesOptions): Promise<void> {
     del.setAttribute('aria-label', `Delete folder ${folder}, keeping its notes`)
     del.append(icon('trash', 14))
     del.onclick = () =>
-      confirm(`Delete the folder "${folder}"? Its notes are kept and move out of it. This can't be undone.`) &&
+      tapAgain(del, `Tap again to delete the folder "${folder}". Its notes are kept and move out of it.`) &&
       renameFolder(folder, '')
     li.append(toggle, b, ...(fixed ? [] : [del]))
     list.appendChild(li)
@@ -1135,7 +1145,6 @@ export async function open(opts: NotesOptions): Promise<void> {
     setStatus('Restored')
   }
   const deleteNote = async (name: string) => {
-    if (!confirm(`Delete "${name}"? This can't be undone.`)) return
     if (current === name) {
       clearTimeout(timer)
       dirty = false
