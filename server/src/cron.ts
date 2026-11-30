@@ -357,9 +357,11 @@ export async function tickAll(jobs: CronJob[]): Promise<void> {
 }
 
 /** Spec 30: a hosted Sprite sleeps when idle and its timer with it, so every cycle it tells the
- *  control plane when its next slot is due; the control plane wakes it then. */
+ *  control plane when its next slot is due; the control plane wakes it then. The Agent Keyboard server
+ *  itself (IDLE_STOP_MINUTES) does the same with its feedback inbox secret, so a new or changed
+ *  schedule reaches the control plane within a cycle. */
 async function reportWake(jobs: CronJob[]): Promise<void> {
-  const key = process.env.AK_FEEDBACK_KEY;
+  const key = process.env.AK_FEEDBACK_KEY || process.env.AK_FEEDBACK_INBOX_SECRET;
   if (!key) return;
   const dues = await Promise.all(jobs.map(async (job) => {
     const last = await readLastRun(job.state);
