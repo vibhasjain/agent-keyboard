@@ -553,9 +553,9 @@ button::-moz-focus-inner{ border:0; }
   position:fixed; inset:0; z-index:5; background:rgba(0,0,0,.9);
   display:flex; align-items:center; justify-content:center; cursor:zoom-out;
   animation:ak-fade .15s ease;
-  touch-action:none; overscroll-behavior:contain; /* tap-to-dismiss is the ONLY gesture */
+  touch-action:none; overscroll-behavior:contain; /* the viewer handles every gesture itself (chat.ts) */
 }
-.ak-lightbox img{ max-width:94vw; max-height:90vh; border-radius:8px; display:block; }
+.ak-lightbox img{ max-width:94vw; max-height:90vh; border-radius:8px; display:block; user-select:none; -webkit-user-drag:none; }
 .ak-screen-lightbox{
   position:fixed; inset:0; z-index:7; background:color-mix(in srgb,var(--ak-bg) 88%,transparent); color:var(--ak-ink);
   display:flex; align-items:center; justify-content:center;

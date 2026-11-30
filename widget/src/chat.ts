@@ -86,10 +86,19 @@ function snapBack(): void {
 globalThis.visualViewport?.addEventListener('resize', snapBack)
 globalThis.visualViewport?.addEventListener('scroll', snapBack)
 
-// -- lightbox (tap a thumb → full-screen; tap or Esc closes) -------------------
+// -- lightbox (tap a thumb → full-screen; pinch/wheel/double-tap zooms; tap or Esc closes) -------------------
 let lbHost: ShadowRoot | null = null
 let lbEl: HTMLElement | null = null
 let lbImg: HTMLImageElement | null = null
+let lbS = 1
+let lbX = 0
+let lbY = 0
+function lbZoom(s: number, x: number, y: number): void {
+  lbS = s
+  lbX = x
+  lbY = y
+  lbImg!.style.transform = s === 1 ? '' : `translate(${x}px,${y}px) scale(${s})`
+}
 
 export function isLightboxOpen(): boolean {
   return !!lbEl && lbEl.style.display !== 'none'
@@ -106,27 +115,82 @@ function openLightbox(src: string): void {
     lbImg = el('img')
     lbImg.alt = ''
     lbEl.appendChild(lbImg)
-    on(lbEl, 'click', () => closeLightbox())
-    // Tap-to-dismiss is the ONLY gesture: no pinch, no pan, no scrolling the
-    // content behind it. touch-action:none covers modern engines; these cover
-    // iOS Safari's proprietary gestures and any scroll/wheel fallthrough.
-    for (const ev of ['gesturestart', 'gesturechange', 'gestureend', 'touchmove', 'wheel']) {
+    lbImg.draggable = false
+    // The page itself never zooms (index.ts), so the viewer zooms the image:
+    // pinch or wheel to zoom, drag to pan, double-tap to toggle 2.5x. A single
+    // tap on the unzoomed image or the backdrop closes it. Pointer events cover
+    // touch and mouse; the preventDefaults below keep iOS's own gestures and
+    // scroll fallthrough out.
+    for (const ev of ['gesturestart', 'gesturechange', 'gestureend', 'touchmove', 'touchend']) {
       lbEl.addEventListener(ev, (e) => e.preventDefault(), { passive: false })
     }
-    // On touch devices dismiss straight from touchend — with the gesture
-    // lockdown above, iOS won't reliably synthesize the click. preventDefault
-    // stops a late synthesized click from double-firing.
+    const pts = new Map<number, { x: number; y: number }>()
+    let g = { s: 1, x: 0, y: 0, d: 0, mx: 0, my: 0 } // gesture start
+    let moved = false
+    let lastTap = 0
+    let tapTimer = 0
+    const centre = () => ({ x: innerWidth / 2, y: innerHeight / 2 })
+    const snapshot = () => {
+      const [a, b] = [...pts.values()]
+      const m = b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : a
+      g = { s: lbS, x: lbX, y: lbY, d: b ? Math.hypot(a.x - b.x, a.y - b.y) : 0, mx: m.x, my: m.y }
+    }
+    lbEl.addEventListener('pointerdown', (e) => {
+      lbEl!.setPointerCapture(e.pointerId)
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (pts.size === 1) moved = false
+      snapshot()
+    })
+    lbEl.addEventListener('pointermove', (e) => {
+      if (!pts.has(e.pointerId)) return
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const [a, b] = [...pts.values()]
+      const m = b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : a
+      if (Math.hypot(m.x - g.mx, m.y - g.my) > 8 || b) moved = true
+      if (b && g.d) {
+        const c = centre()
+        const s = Math.min(5, Math.max(1, (g.s * Math.hypot(a.x - b.x, a.y - b.y)) / g.d))
+        lbZoom(s, m.x - c.x - (s / g.s) * (g.mx - c.x - g.x), m.y - c.y - (s / g.s) * (g.my - c.y - g.y))
+      } else if (lbS > 1) lbZoom(lbS, g.x + m.x - g.mx, g.y + m.y - g.my)
+    })
+    const up = (e: PointerEvent) => {
+      if (!pts.delete(e.pointerId)) return
+      if (pts.size) return snapshot()
+      if (lbS <= 1.05) lbZoom(1, 0, 0)
+      if (moved || e.type === 'pointercancel') return
+      const now = Date.now()
+      clearTimeout(tapTimer)
+      if (now - lastTap < 300) {
+        lastTap = 0
+        if (lbS > 1) return lbZoom(1, 0, 0)
+        const c = centre()
+        return lbZoom(2.5, -1.5 * (e.clientX - c.x), -1.5 * (e.clientY - c.y))
+      }
+      lastTap = now
+      const onImg = e.target === lbImg
+      tapTimer = window.setTimeout(() => {
+        if (lbS === 1 || !onImg) closeLightbox()
+      }, 300)
+    }
+    lbEl.addEventListener('pointerup', up)
+    lbEl.addEventListener('pointercancel', up)
     lbEl.addEventListener(
-      'touchend',
+      'wheel',
       (e) => {
         e.preventDefault()
-        closeLightbox()
+        const c = centre()
+        const s = Math.min(5, Math.max(1, lbS * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002))))
+        if (s === 1) return lbZoom(1, 0, 0)
+        const qx = e.clientX - c.x
+        const qy = e.clientY - c.y
+        lbZoom(s, qx - (s / lbS) * (qx - lbX), qy - (s / lbS) * (qy - lbY))
       },
       { passive: false },
     )
     lbHost.appendChild(lbEl)
   }
   lbImg!.src = src
+  lbZoom(1, 0, 0)
   show(lbEl, true)
 }
 
