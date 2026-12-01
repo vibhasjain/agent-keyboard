@@ -71,7 +71,8 @@ async function bundle(entry, outfile, gzipBudgetKB, extra = {}) {
 // 42.65: Remove asks for a second tap; owner-only replace/remove messages on the key cards (~0.1 KB, 2026-11-30).
 // 42.85: exact Lucide icon paths, matching anymcp's bar (~0.1 KB, 2026-11-30).
 // 43.5: pinch/wheel/double-tap zoom in the photo viewer (~0.6 KB, 2026-11-30).
-await bundle('src/index.ts', 'dist/widget.js', 43.5)
+// 43.8: queued sends handed to the server at once, as anymcp (~0.15 KB, 2026-12-01).
+await bundle('src/index.ts', 'dist/widget.js', 43.8)
 await bundle('src/demo/index.ts', 'dist/demo.js', 45)
 
 // The notes editor (Milkdown Crepe), lazy-loaded by the widget only when Notes
