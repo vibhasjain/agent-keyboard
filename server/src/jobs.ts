@@ -174,8 +174,9 @@ function schedule(): void {
       // The durable row was inserted as queued. Admission is the exact point at
       // which both live and persisted status become running.
       publish(job, "status", withBrowserStatus(job.siteId, job.statusLine));
-      // No one watching a few seconds in (a cron, a resume, a queued job whose tab closed): ask for a wake.
-      setTimeout(() => !job.subscribers.size && !TERMINAL.has(job.status) && wakeForJob(), 5_000).unref?.();
+      // Ask for a wake at every turn start, while the sender's request still holds a hosted Sprite up: once the last
+      // viewer leaves it freezes within seconds, before a "wake now" sent then gets out (lingxiao.io, 2026-12-01).
+      wakeForJob();
       void flush(job);
       void drain(job, makeGen(preLock));
       break;
@@ -467,6 +468,7 @@ export function appendToJob(jobId: string, text: string, turn?: { ask: string; s
   if (ok) {
     job.updatedAt = job.turnStart = Date.now();
     job.idle = false;
+    wakeForJob(); // a follow-up turn too (see admission)
     if (turn) Object.assign(job, { ask: turn.ask, sender: turn.sender ?? "" });
   }
   return ok;
