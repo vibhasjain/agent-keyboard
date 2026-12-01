@@ -192,6 +192,9 @@ export interface RealtimeToken {
 }
 
 // -- Endpoints ----------------------------------------------------------------
+/** The user's time zone, so the agent knows their local time (server/src/claude.ts buildPrompt). */
+const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 export const api = {
   /** POST a new message; the response IS the SSE stream (fetch-reader). */
   sendMessage: (
@@ -202,7 +205,7 @@ export const api = {
   ): Promise<void> =>
     readSse(
       `/sites/${encodeURIComponent(siteId)}/messages`,
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal },
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, tz }), signal },
       onFrame,
     ),
 
@@ -243,7 +246,7 @@ export const api = {
   appendMessage: (siteId: string, jobId: string, text: string, attachmentIds?: string[]): Promise<{ ok: boolean }> =>
     jsonFetch(`/sites/${encodeURIComponent(siteId)}/jobs/${encodeURIComponent(jobId)}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ text, attachmentIds }),
+      body: JSON.stringify({ text, attachmentIds, tz }),
     }),
 
   /** Clean slate: stop active work, reset checkout to origin, and clear conversation context.

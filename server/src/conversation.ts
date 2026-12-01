@@ -90,7 +90,7 @@ export function cleanUserText(raw: string): { text: string; attachments: number;
         photos += (l.match(/\.tmp\//g) ?? []).length || 1;
         return false;
       }
-      if (/^\[(Stopped|Published)\] /.test(l)) return false;
+      if (/^\[(Stopped|Published)\] /.test(l) || /^\[It's .* for the sender\.\]$/.test(l)) return false;
       const sent = /^\[Sent from \S+(?: by (\S+))?\]$/i.exec(l);
       if (sent) {
         if (sent[1]) sender = sent[1];

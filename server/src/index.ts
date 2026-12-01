@@ -34,7 +34,7 @@ import {
 import { ASSET_TYPES, registerFeedRoutes } from "./feed.js";
 import { getSite, listSitesPublic, pageSlugFor, SITES, type Site } from "./sites.js";
 import { archiveSandbox, closedReason, createSandbox, getSandbox, listSandboxes, liveOrigin, pageOrigin, pruneSandboxes, publishSandbox, sandboxForOrigin, setPageOrigin, setSandboxRedirect, waitForPreview } from "./sandboxes.js";
-import { buildPrompt, mcpFor, isTeammate, runMessageJob, runStreamingSession, InputChannel, STREAMING_SESSION, killAllChildren, rotateConversation, conversationIdFor, sessionIdFor, sessionFileExists, compactSession } from "./claude.js";
+import { buildPrompt, noteTz, mcpFor, isTeammate, runMessageJob, runStreamingSession, InputChannel, STREAMING_SESSION, killAllChildren, rotateConversation, conversationIdFor, sessionIdFor, sessionFileExists, compactSession } from "./claude.js";
 import { acquireSiteLock, checkoutPath, commitFile, removeCheckout, ensureCheckout, resetCheckoutToOrigin, startCheckoutPruning, tryAcquireSiteLock } from "./checkouts.js";
 import { stageUpload, stageFileUpload, resolveAttachments, purgeStaleUploads, outputPath } from "./photos.js";
 import { readConversation } from "./conversation.js";
@@ -604,6 +604,7 @@ app.post("/sites/:siteId/messages", authed, async (req, res) => {
   const internal = authedUser(req)?.id === "internal";
   const sender = internal && typeof (body as { sender?: unknown }).sender === "string" ? String((body as { sender?: unknown }).sender) : authedUser(req)?.email;
   if (sender) lastSender.set(site.id, sender);
+  noteTz(sender, (body as { tz?: unknown }).tz);
   const from = req.header("origin");
   if (from && (STATIC_ORIGINS.has(from) || sandboxForOrigin(from))) setPageOrigin(site.id, from);
   if (!internal) publicOrigin = `${/^(localhost|127\.)/.test(req.get("host") ?? "") ? "http" : "https"}://${req.get("host")}`;
@@ -1304,7 +1305,7 @@ app.post("/sites/:siteId/jobs/:jobId/messages", authed, async (req, res) => {
     return;
   }
   if (denySite(req, res, site.id)) return;
-  const body = (req.body ?? {}) as { text?: unknown; attachmentIds?: unknown };
+  const body = (req.body ?? {}) as { text?: unknown; attachmentIds?: unknown; tz?: unknown };
   const text = typeof body.text === "string" ? body.text : "";
   const attachmentIds = Array.isArray(body.attachmentIds) ? body.attachmentIds.map(String) : [];
   if (!text.trim() && attachmentIds.length === 0) {
@@ -1325,6 +1326,7 @@ app.post("/sites/:siteId/jobs/:jobId/messages", authed, async (req, res) => {
   // the transcript can attribute them; the page is unknown here, "/" is fine.
   const user = authedUser(req);
   if (user?.email) lastSender.set(site.id, user.email);
+  noteTz(user?.email, body.tz);
   const attachmentPaths = attachmentIds.length ? await resolveAttachments(site.id, attachmentIds) : [];
   const ok = appendToJob(
     req.params.jobId ?? "",

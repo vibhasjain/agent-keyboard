@@ -348,15 +348,24 @@ const stoppedTurns = new Set<string>();
 const stopNote = (key: string) =>
   stoppedTurns.delete(key) ? "[Stopped] The user pressed Stop on your previous turn and it was cut off there. Don't resume or redo it unless they ask.\n\n" : "";
 
+/** Each sender's time zone, as their bar last sent it (in memory; UTC until then, e.g. after a restart). */
+const senderTz = new Map<string, string>();
+export function noteTz(sender: string | undefined, tz: unknown): void {
+  if (!sender || typeof tz !== "string" || tz.length > 64) return;
+  try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); senderTz.set(sender, tz); } catch { /* not a zone */ }
+}
+
 /** Build the user turn: a "[Sent from … by <email>]" context line (conversation.ts parses the
- *  sender back out for the transcript's name tags), the text, and any attachments. */
+ *  sender back out for the transcript's name tags), the sender's local time, the text, and any attachments. */
 export function buildPrompt(
   site: Site,
   opts: { text: string; page: string; attachmentPaths: string[]; sender?: string },
 ): string {
   const page = opts.page || "/";
   const by = opts.sender ? ` by ${opts.sender}` : "";
-  const lines = [`[Sent from https://${site.domain}${page}${by}]`, "", opts.text];
+  const tz = (opts.sender && senderTz.get(opts.sender)) || "UTC";
+  const now = new Date().toLocaleString("en-US", { timeZone: tz, dateStyle: "full", timeStyle: "short" });
+  const lines = [`[Sent from https://${site.domain}${page}${by}]`, `[It's ${now} (${tz}) for the sender.]`, "", opts.text];
   if (opts.attachmentPaths.length) {
     lines.push("");
     lines.push(
