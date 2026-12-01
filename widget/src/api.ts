@@ -198,10 +198,11 @@ export const api = {
     siteId: string,
     body: { text: string; page: string; idemKey: string; attachmentIds?: string[] },
     onFrame: SseFrameHandler,
+    signal?: AbortSignal,
   ): Promise<void> =>
     readSse(
       `/sites/${encodeURIComponent(siteId)}/messages`,
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal },
       onFrame,
     ),
 

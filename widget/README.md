@@ -123,7 +123,10 @@ Over one job's stream you'll see:
 
 - **Durable outbox** — queued and in-flight sends persist to `localStorage` (`ak:<site>:outbox`) and
   are re-sent after a reload with their original `idemKey`, which the server re-tails instead of
-  re-running (10-min window). Sends queue while a job runs and dispatch in order.
+  re-running (10-min window). A send made while a job runs goes to the server as soon as that job
+  has an id: injected into its streaming session, or else queued server-side as its own job (the bar
+  attaches to it next). Its outbox copy is dropped once the server takes it, so a reload never
+  re-sends it.
 - **Orphan discovery** — boot and first-expand call `GET /jobs?siteId=` to attach to a running job
   this device doesn't have a persisted key for (cleared storage, another device), filtered through
   the handled-jobs ledger.

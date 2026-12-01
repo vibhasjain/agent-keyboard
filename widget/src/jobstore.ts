@@ -190,11 +190,47 @@ type QueuedInput = {
   files?: string[]
   idemKey?: string
   serverJob?: PersistedJob
+  submitting?: boolean
 }
 const queue: QueuedInput[] = []
 
 export function getQueued(): readonly QueuedInput[] {
   return queue
+}
+
+// As anymcp: a send queued in this tab goes to the server as soon as there is a job to
+// queue behind, so it lives there (closing the tab loses nothing) and this tab only shows it.
+// Its outbox copy is kept just until the server takes it, so a reload can't send it twice.
+function flushQueue(): void {
+  if (!jobId || restartInFlight) return
+  for (const q of queue.filter((item) => !item.serverJob && !item.submitting)) {
+    if (sessionStreaming) {
+      queue.splice(queue.indexOf(q), 1)
+      start(q) // injects it into the running session (or queues it server-side if that fails)
+    } else submitQueued(q)
+  }
+}
+
+// Not injectable: the server queues it as its own job behind this one; dispatchQueue attaches to it next.
+function submitQueued(q: QueuedInput): void {
+  if (q.serverJob || q.submitting || restartInFlight) return
+  q.submitting = true
+  const ac = new AbortController()
+  api
+    .sendMessage(
+      CONFIG.site,
+      { text: q.text, page: q.page || location.pathname, idemKey: q.idemKey!, attachmentIds: q.attachmentIds?.length ? q.attachmentIds : undefined },
+      (name, data) => {
+        if (name !== 'job' || typeof data.job_id !== 'string' || q.serverJob) return
+        q.serverJob = { jobId: data.job_id, startedAt: Date.now(), prompt: q.text }
+        outboxRemove(q.idemKey!)
+        persist()
+        ac.abort() // the server keeps the job; this tab attaches when its turn comes
+      },
+      ac.signal,
+    )
+    .catch(() => {})
+    .finally(() => { q.submitting = false })
 }
 
 function dispatchQueue(): void {
@@ -429,6 +465,7 @@ function onFrame(name: string, data: Record<string, unknown>): void {
       if (!startedAt) startedAt = Date.now()
       persist() // fire-and-forget guarantee: persist BEFORE we show streaming
       outboxRemove(activeIdemKey) // the durable active-job key owns recovery now
+      flushQueue()
     }
     // idle: a streaming session resting between turns (the server skips the replay).
     setStreaming({ disconnected: false, idle: data.idle === true })
@@ -912,6 +949,7 @@ export function start(input: {
         queue.push(fq)
         outboxUpsert({ idemKey: fq.idemKey!, text: fq.text, page: fq.page, attachmentIds: fq.attachmentIds, ts: Date.now() })
         setJob({ ...getState().job })
+        submitQueued(fq) // e.g. a teammate's session won't take it: the server queues it as its own job
       })
       return
     }
@@ -927,6 +965,7 @@ export function start(input: {
     })
     const j = getState().job
     setJob({ ...j }) // nudge subscribers to render the queue, including during boot discovery
+    if (jobId) submitQueued(queued) // no job id yet: flushQueue() hands it over when the job frame lands
     return
   }
   bindWake()
