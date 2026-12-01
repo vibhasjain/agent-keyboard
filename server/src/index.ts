@@ -40,7 +40,7 @@ import { stageUpload, stageFileUpload, resolveAttachments, purgeStaleUploads, ou
 import { readConversation } from "./conversation.js";
 import { addTeamNote, card, emailMention, esc, handleOf, markClicked, noticeUrl, sendEmail } from "./team.js";
 import { NOTE_IMAGE_TYPES, deleteNote, listNotes, noteImagePath, noteMeta, noteTree, notesNote, readNote, saveNoteImage, validNoteImage, validNoteName, validOrder, writeNote, writeOrder } from "./notes.js";
-import { startJobsCron } from "./cron.js";
+import { startJobsCron, wakeCheck } from "./cron.js";
 import { mintRealtimeToken } from "./realtime.js";
 import { browserTasksRouter, closeAllBrowserTasks } from "./browser.js";
 import { ringRouter } from "./ring.js";
@@ -840,6 +840,12 @@ app.delete("/sites/:siteId/secrets/:name", authed, async (req, res) => {
   res.json({ removed: gone !== undefined });
 });
 // The agent pipes the value in as the raw body, so it never shows in its own output.
+// The control plane's watcher session on a hosted Sprite (spec 39): POST runs due cron slots now; both say busy.
+app.all("/wake", authed, async (req, res) => {
+  if (authedUser(req)?.id !== "internal") return void res.status(403).json({ error: "the internal secret only" });
+  res.json(await wakeCheck(req.method === "POST"));
+});
+
 app.post("/sites/:siteId/secrets/out", authed, express.raw({ type: () => true, limit: "8kb" }), (req, res) => {
   const site = getSite(req.params.siteId ?? "");
   if (!site || authedUser(req)?.id !== "internal") return void res.status(403).json({ error: "the agent's internal secret only" });

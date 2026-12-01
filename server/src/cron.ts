@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 
 import { DATA_DIR } from "./checkouts.js";
 import { loadHarness } from "./harness.js";
-import { listActive } from "./jobs.js";
+import { busy, listActive } from "./jobs.js";
 import { SITES } from "./sites.js";
 
 const TICK_MS = 5 * 60_000;
@@ -287,11 +287,11 @@ async function fire(job: CronJob): Promise<boolean> {
   return true;
 }
 
-async function tick(job: CronJob): Promise<void> {
+async function tick(job: CronJob, now0 = false): Promise<void> {
   try {
     if (!SECRET) return;
     const now = Date.now();
-    if (now - startedAt < BOOT_GRACE_MS) return;
+    if (!now0 && now - startedAt < BOOT_GRACE_MS) return;
 
     let dueAt: number;
     let last: number;
@@ -344,7 +344,7 @@ async function tick(job: CronJob): Promise<void> {
 
 /** One pass over every due job. Exported for src/dev/cron-boot-check.ts, which
  *  drives it against a fake clock to prove a restart never skips a slot. */
-export async function tickAll(jobs: CronJob[]): Promise<void> {
+export async function tickAll(jobs: CronJob[], now = false): Promise<void> {
   const bySite = new Map<string, CronJob[]>();
   for (const job of jobs) {
     const siteJobs = bySite.get(job.site) ?? [];
@@ -352,7 +352,7 @@ export async function tickAll(jobs: CronJob[]): Promise<void> {
     bySite.set(job.site, siteJobs);
   }
   await Promise.all([...bySite.values()].map(async (siteJobs) => {
-    for (const job of siteJobs) await tick(job);
+    for (const job of siteJobs) await tick(job, now);
   }));
 }
 
@@ -368,13 +368,12 @@ async function reportWake(jobs: CronJob[]): Promise<void> {
     const today = scheduledInstant(job);
     return last >= today ? scheduledInstant(job, 1) : today;
   }));
-  if (process.env.AK_FEEDBACK_KEY && listActive().some((j) => j.status === "queued" || j.status === "running")) dues.push(Date.now());
   await postWake(dues.length ? Math.min(...dues) : null);
 }
 
-/** A hosted Sprite pauses once no HTTP request is open, even under a queued or running job (send_message
- *  detaches after ~20 s, fb_f8d7014544b9). A new job asks for a wake now, while its request is still open:
- *  the control plane's wake exec then holds the Sprite up while the turn runs, and every cycle repeats it. */
+/** A hosted Sprite pauses once no HTTP request is open, even under a running turn (fb_f8d7014544b9). A turn left
+ *  with no viewer (a closed tab, a detached send_message, a cron or a resume) asks for a wake now: the control plane
+ *  starts a watcher session that keeps the Sprite up while POST /wake says busy (spec 39). */
 export function wakeForJob(): void {
   if (process.env.AK_FEEDBACK_KEY) void postWake(Date.now());
 }
@@ -388,6 +387,14 @@ async function postWake(at: number | null): Promise<void> {
     signal: AbortSignal.timeout(20_000),
   }).catch((err: Error) => ({ ok: false, status: err.message }));
   if (!res.ok) console.error(`[jobs-cron] wake-at report failed: ${res.status}`);
+}
+
+let runCycle = async (_now = false): Promise<void> => {};
+/** The control plane's watcher on a woken Sprite (spec 39): POST runs a due slot now (no boot grace, a slot's
+ *  last run still stops a double fire); both say whether a turn is queued or running. */
+export async function wakeCheck(run: boolean): Promise<{ busy: boolean }> {
+  if (run) await runCycle(true);
+  return { busy: busy() };
 }
 
 export function startJobsCron(): void {
@@ -419,11 +426,11 @@ export function startJobsCron(): void {
 
   // Per-site knob crons can appear, change, or disappear between ticks, so the
   // effective job list is recomputed fresh every cycle (env jobs are static).
-  const runCycle = () =>
-    void effectiveJobs(envJobs)
-      .then(async (jobs) => { await tickAll(jobs); await reportWake(jobs); })
+  runCycle = (now = false) =>
+    effectiveJobs(envJobs)
+      .then(async (jobs) => { await tickAll(jobs, now); await reportWake(jobs); })
       .catch((err) => console.error("[jobs-cron] cycle error", String(err)));
-  runCycle();
-  const timer = setInterval(runCycle, TICK_MS);
+  void runCycle();
+  const timer = setInterval(() => void runCycle(), TICK_MS);
   timer.unref?.();
 }

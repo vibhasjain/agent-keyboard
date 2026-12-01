@@ -174,6 +174,8 @@ function schedule(): void {
       // The durable row was inserted as queued. Admission is the exact point at
       // which both live and persisted status become running.
       publish(job, "status", withBrowserStatus(job.siteId, job.statusLine));
+      // No one watching a few seconds in (a cron, a resume, a queued job whose tab closed): ask for a wake.
+      setTimeout(() => !job.subscribers.size && !TERMINAL.has(job.status) && wakeForJob(), 5_000).unref?.();
       void flush(job);
       void drain(job, makeGen(preLock));
       break;
@@ -389,7 +391,6 @@ export async function startJob(opts: {
     turnStart: now,
   };
   registry.set(jobId, job);
-  wakeForJob();
   if (opts.idemKey) idem.set(opts.idemKey, { jobId, at: now });
 
   await insertJob({
@@ -446,6 +447,7 @@ export async function* tail(job: Job): AsyncGenerator<Frame> {
     }
   } finally {
     job.subscribers.delete(q);
+    if (!job.subscribers.size && !job.idle && !TERMINAL.has(job.status)) wakeForJob(); // the last viewer left mid-turn
   }
 }
 
@@ -494,6 +496,9 @@ export function jobSnapshot(jobId: string): JobSnapshot | null {
   const job = registry.get(jobId);
   return job ? snapshot(job) : null;
 }
+
+/** A turn is queued or running (a streaming session resting between turns isn't). */
+export const busy = (): boolean => [...registry.values()].some((j) => (j.status === "queued" || j.status === "running") && !j.idle);
 
 export function listActive(siteId?: string, pageSlug?: string): JobSnapshot[] {
   const out: JobSnapshot[] = [];
