@@ -220,3 +220,15 @@ assert.equal(parseStreamLine("{oops").result, undefined);
 }
 
 console.log("parse-check OK — accumulation, tool condensation, todos, subagent, thinking, and result parsing all pass.");
+
+// A message absorbed mid-turn is logged as a queued_command attachment; history shows it as a user turn.
+{
+  const history = parseConversation(
+    [
+      JSON.stringify({ type: "attachment", uuid: "q1", attachment: { type: "queued_command", commandMode: "prompt", prompt: [{ type: "text", text: "[Sent from https://x.com/ by a@b.c]\n\nhere's one" }] } }),
+      JSON.stringify({ type: "attachment", uuid: "q2", attachment: { type: "queued_command", commandMode: "task-notification", prompt: "<task-notification>" } }),
+    ].join("\n"),
+    CHECKOUT,
+  );
+  assert.deepEqual(history.map((m) => [m.role, m.text, m.sender]), [["user", "here's one", "a@b.c"]], "absorbed mid-turn message shown once");
+}

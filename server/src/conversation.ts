@@ -157,6 +157,10 @@ export function parseConversation(raw: string, checkoutRoot: string): ChatMessag
       continue;
     }
     const ts = o.timestamp ?? null;
+    // A message sent while a turn ran and absorbed into it mid-turn is logged as a
+    // queued_command attachment, not a user row: show it as the user turn it was.
+    if (o.type === "attachment" && o.attachment?.type === "queued_command" && o.attachment.commandMode === "prompt")
+      o = { type: "user", uuid: o.uuid, message: { content: o.attachment.prompt } };
     if (o.type === "user") {
       // isMeta turns are injected, not typed: skill-launch docs ("Base directory
       // for this skill: ...") and poller nudges ("Continue from where you left
