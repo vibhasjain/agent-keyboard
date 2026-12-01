@@ -398,10 +398,10 @@ async function streamJobTail(
 ): Promise<void> {
   openSse(res);
   const stopKa = startKeepalive(res);
-  const gen = tail(job);
-  req.on("close", () => {
-    void gen.return(undefined); // ends the tail; its finally detaches the subscriber
-  });
+  // res, not req: req's "close" already fired once the body was read, so it never reported a closed tab.
+  const ac = new AbortController();
+  res.on("close", () => ac.abort()); // ends the tail at once; its finally detaches the subscriber
+  const gen = tail(job, ac.signal);
   try {
     for await (const [event, payload] of gen) writeFrame(res, event, payload);
   } catch (err) {

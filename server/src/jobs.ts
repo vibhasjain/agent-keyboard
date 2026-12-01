@@ -412,7 +412,7 @@ export async function startJob(opts: {
  * is registered with NO await between the terminal check and the add, so no
  * terminal publish can slip past a live tail.
  */
-export async function* tail(job: Job): AsyncGenerator<Frame> {
+export async function* tail(job: Job, signal?: AbortSignal): AsyncGenerator<Frame> {
   yield ["job", { job_id: job.jobId, target: job.siteId, status: job.status, streaming: job.streaming, idle: job.idle }];
   if (TERMINAL.has(job.status)) {
     if (Object.keys(job.statusLine).length) yield ["status", withBrowserStatus(job.siteId, job.statusLine)];
@@ -422,6 +422,9 @@ export async function* tail(job: Job): AsyncGenerator<Frame> {
   }
   const q = new SubQueue();
   job.subscribers.add(q);
+  const left = () => job.subscribers.delete(q) && q.push(null); // the viewer left: detach now, not at the next frame
+  if (signal?.aborted) left();
+  else signal?.addEventListener("abort", left);
   try {
     // Resting between turns: the last turn already landed in history, so don't
     // replay its stale progress frames (they'd show a phantom "Working…").
