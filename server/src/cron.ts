@@ -371,7 +371,7 @@ async function reportWake(jobs: CronJob[]): Promise<void> {
   await postWake(dues.length ? Math.min(...dues) : null);
 }
 
-/** A hosted Sprite pauses once no HTTP request is open, even under a running turn (fb_f8d7014544b9). Every turn start
+/** A hosted Sprite pauses once no HTTP request is open, even under a running turn (fb_f8d7014544b9). Every job submit
  *  (and a last viewer leaving, as a backup) asks for a wake now: the control plane starts a watcher session that keeps
  *  the Sprite up while POST /wake says busy (spec 39). Asking only once the viewer left was too late: it froze first. */
 export function wakeForJob(): void {

@@ -174,9 +174,6 @@ function schedule(): void {
       // The durable row was inserted as queued. Admission is the exact point at
       // which both live and persisted status become running.
       publish(job, "status", withBrowserStatus(job.siteId, job.statusLine));
-      // Ask for a wake at every turn start, while the sender's request still holds a hosted Sprite up: once the last
-      // viewer leaves it freezes within seconds, before a "wake now" sent then gets out (lingxiao.io, 2026-12-01).
-      wakeForJob();
       void flush(job);
       void drain(job, makeGen(preLock));
       break;
@@ -403,6 +400,10 @@ export async function startJob(opts: {
   }).catch(() => {});
 
   pending.push({ job, makeGen: opts.makeGen });
+  // Ask for a wake when a job is submitted, while the sender's request still holds a hosted Sprite up: once the last
+  // viewer leaves it freezes within seconds. Not at admission: a job queued behind a session's 45 s idle tail was
+  // admitted after the sender's request closed, and its "wake now" froze in flight (lingxiao.io, 2026-12-01).
+  wakeForJob();
   schedule();
   return job;
 }
