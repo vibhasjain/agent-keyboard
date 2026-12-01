@@ -426,10 +426,13 @@ export function startJobsCron(): void {
 
   // Per-site knob crons can appear, change, or disappear between ticks, so the
   // effective job list is recomputed fresh every cycle (env jobs are static).
+  // One cycle at a time: a Sprite thawing with its timer and a watcher's POST /wake both due ran three passes in the
+  // same millisecond, each read the slot as not yet run before any stamped it, and fired it three times (minmax.page).
+  let cycle = Promise.resolve();
   runCycle = (now = false) =>
-    effectiveJobs(envJobs)
+    (cycle = cycle.then(() => effectiveJobs(envJobs))
       .then(async (jobs) => { await tickAll(jobs, now); await reportWake(jobs); })
-      .catch((err) => console.error("[jobs-cron] cycle error", String(err)));
+      .catch((err) => console.error("[jobs-cron] cycle error", String(err))));
   void runCycle();
   const timer = setInterval(() => void runCycle(), TICK_MS);
   timer.unref?.();
