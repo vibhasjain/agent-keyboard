@@ -22,6 +22,7 @@ import { withBrowserStatus } from "./screen.js";
 import { takeSandboxRedirect } from "./sandboxes.js";
 import { emit } from "./events.js";
 import { getSite } from "./sites.js";
+import { wakeForJob } from "./cron.js";
 
 const TERMINAL = new Set<JobStatus>(["done", "error", "interrupted"]);
 const DB_THROTTLE_MS = 2_000;
@@ -388,6 +389,7 @@ export async function startJob(opts: {
     turnStart: now,
   };
   registry.set(jobId, job);
+  wakeForJob();
   if (opts.idemKey) idem.set(opts.idemKey, { jobId, at: now });
 
   await insertJob({

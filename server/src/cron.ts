@@ -361,18 +361,30 @@ export async function tickAll(jobs: CronJob[]): Promise<void> {
  *  itself (IDLE_STOP_MINUTES) does the same with its feedback inbox secret, so a new or changed
  *  schedule reaches the control plane within a cycle. */
 async function reportWake(jobs: CronJob[]): Promise<void> {
-  const key = process.env.AK_FEEDBACK_KEY || process.env.AK_FEEDBACK_INBOX_SECRET;
-  if (!key) return;
+  if (!(process.env.AK_FEEDBACK_KEY || process.env.AK_FEEDBACK_INBOX_SECRET)) return;
   const dues = await Promise.all(jobs.map(async (job) => {
     const last = await readLastRun(job.state);
     if (job.everyHours !== undefined) return last === 0 ? Date.now() : last + job.everyHours * 3_600_000;
     const today = scheduledInstant(job);
     return last >= today ? scheduledInstant(job, 1) : today;
   }));
+  if (process.env.AK_FEEDBACK_KEY && listActive().some((j) => j.status === "queued" || j.status === "running")) dues.push(Date.now());
+  await postWake(dues.length ? Math.min(...dues) : null);
+}
+
+/** A hosted Sprite pauses once no HTTP request is open, even under a queued or running job (send_message
+ *  detaches after ~20 s, fb_f8d7014544b9). A new job asks for a wake now, while its request is still open:
+ *  the control plane's wake exec then holds the Sprite up while the turn runs, and every cycle repeats it. */
+export function wakeForJob(): void {
+  if (process.env.AK_FEEDBACK_KEY) void postWake(Date.now());
+}
+
+async function postWake(at: number | null): Promise<void> {
+  const key = process.env.AK_FEEDBACK_KEY || process.env.AK_FEEDBACK_INBOX_SECRET;
   const res = await fetch(process.env.AK_WAKE_URL || "https://agent-keyboard-cloud.fly.dev/cloud/wake-at", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-ak-feedback": key },
-    body: JSON.stringify({ at: dues.length ? new Date(Math.min(...dues)).toISOString() : null }),
+    headers: { "Content-Type": "application/json", "x-ak-feedback": key! },
+    body: JSON.stringify({ at: at === null ? null : new Date(at).toISOString() }),
     signal: AbortSignal.timeout(20_000),
   }).catch((err: Error) => ({ ok: false, status: err.message }));
   if (!res.ok) console.error(`[jobs-cron] wake-at report failed: ${res.status}`);

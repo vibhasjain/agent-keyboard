@@ -99,7 +99,7 @@ owner's site ──<script src="…/widget.js" data-site="mysite">──┐
   `server/fly.toml`) the server exits after that long with no request and no queued or running job
   (`startIdleStop`), the machine stops, and Fly starts it on the next request. Fly's own auto-stop
   stays off: it only sees inbound connections and would stop the machine under a job whose tab was
-  closed. Like a Sprite (spec 30), every cron cycle reports its next slot to the control plane's `/cloud/wake-at` (with `AK_FEEDBACK_INBOX_SECRET`), which requests `/health` then to wake it; a slot slept through anyway runs at the next wake.
+  closed. Like a Sprite (spec 30), every cron cycle reports its next slot to the control plane's `/cloud/wake-at` (with `AK_FEEDBACK_INBOX_SECRET`), which requests `/health` then to wake it; a slot slept through anyway runs at the next wake. A Sprite also reports "wake now" when a job is created and every cycle while one is queued or running (`wakeForJob`, `server/src/cron.ts`), so the control plane's wake exec keeps it up through a turn whose request detached (a `send_message`).
 - **SSE protocol** — the contract the widget speaks: `POST /sites/:id/messages` (response IS the
   stream), `GET /jobs/:id/stream` (re-attach), `GET /jobs?siteId=`, `POST /sites/:id/uploads`
   (multipart `photo`), `GET /sites/:id/conversation`, `GET|PUT /sites/:id/notes[/:name]` + `POST /sites/:id/notes-images`, `GET …/notes-images/:file` (Notes — full-screen
