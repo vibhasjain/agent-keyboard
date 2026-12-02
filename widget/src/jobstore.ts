@@ -941,7 +941,7 @@ export function start(input: {
       if (js.phase === 'streaming') setJob({ ...js, idle: false }) // resting → working immediately
       else if (js.phase === 'sending') setJob({ ...js })
       // A queued send injected here is delivered: drop its outbox copy, or the next boot re-sends it.
-      api.appendMessage(CONFIG.site, jobId, t.text, input.attachmentIds).then(() => { if (input.idemKey) outboxRemove(input.idemKey) }, () => {
+      api.appendMessage(CONFIG.site, jobId, t.text, input.attachmentIds, input.idemKey).then(() => { if (input.idemKey) outboxRemove(input.idemKey) }, () => {
         // Append failed → fall back to the client-side queue.
         const i = pendingUserTexts.lastIndexOf(t)
         if (i >= 0) pendingUserTexts.splice(i, 1)

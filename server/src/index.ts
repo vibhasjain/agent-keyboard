@@ -59,6 +59,7 @@ import {
   listActive,
   runningSenders,
   jobForIdem,
+  rememberIdem,
   runningResumeInputs,
   publishBrowserStatus,
   type JobSnapshot,
@@ -1305,7 +1306,7 @@ app.post("/sites/:siteId/jobs/:jobId/messages", authed, async (req, res) => {
     return;
   }
   if (denySite(req, res, site.id)) return;
-  const body = (req.body ?? {}) as { text?: unknown; attachmentIds?: unknown; tz?: unknown };
+  const body = (req.body ?? {}) as { text?: unknown; attachmentIds?: unknown; tz?: unknown; idemKey?: unknown };
   const text = typeof body.text === "string" ? body.text : "";
   const attachmentIds = Array.isArray(body.attachmentIds) ? body.attachmentIds.map(String) : [];
   if (!text.trim() && attachmentIds.length === 0) {
@@ -1320,6 +1321,12 @@ app.post("/sites/:siteId/jobs/:jobId/messages", authed, async (req, res) => {
   // secrets (OWNER_ENV). The bar queues it for a fresh session.
   if (!target || target.siteId !== site.id || target.mcp !== mcpFor(authedUser(req)?.email) || !!target.teammate !== isTeammate(authedUser(req)?.email)) {
     res.status(409).json({ error: "job not accepting messages" });
+    return;
+  }
+  // Already injected (the bar lost the reply, or reloaded and re-sent it): don't run it twice.
+  const idemKey = typeof body.idemKey === "string" ? body.idemKey : "";
+  if (idemKey && jobForIdem(idemKey)) {
+    res.json({ ok: true });
     return;
   }
   // Follow-ups get the same "[Sent from … by <email>]" header as opening turns so
@@ -1337,6 +1344,7 @@ app.post("/sites/:siteId/jobs/:jobId/messages", authed, async (req, res) => {
     res.status(409).json({ error: "job not accepting messages" });
     return;
   }
+  if (idemKey) rememberIdem(idemKey, target.jobId);
   res.json({ ok: true });
 });
 

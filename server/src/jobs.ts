@@ -574,6 +574,12 @@ export function runningResumeInputs(): {
   return out;
 }
 
+/** Record a message injected into a running job, so its outbox re-send (after a lost reply or a
+ *  reload) re-tails that job instead of running it again (TLA+ model: the "TLA+ cron model" note). */
+export function rememberIdem(key: string, jobId: string): void {
+  idem.set(key, { jobId, at: Date.now() });
+}
+
 /** Live job for a still-valid idempotency key, or null. Also purges expired keys. */
 export function jobForIdem(key: string): Job | null {
   const now = Date.now();
