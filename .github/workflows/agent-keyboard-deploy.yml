@@ -2,7 +2,7 @@ name: Deploy agent-keyboard
 on:
   push:
     branches: [main]
-    paths: ["server/**", "widget/**"]
+    paths: ["server/**", "widget/**", "!server/tla/**"]
   release:
     types: [published]
   workflow_dispatch: {}
