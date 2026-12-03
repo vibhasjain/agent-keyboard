@@ -166,6 +166,7 @@ function makeComposer(onTeamNote: () => void): Composer {
     void doSend()
     return true
   }
+  let micAsked = false
   const voice: VoiceController = makeVoice({
     getState: () => getState().ui.voice,
     onState: (s, err) => {
@@ -177,7 +178,8 @@ function makeComposer(onTeamNote: () => void): Composer {
       renderMic()
       // No "Listening…" note — the mic button's live state already says it.
       if (s === 'error' && err) setNote(err, true)
-      else if (s === 'idle' || s === 'live') setNote('')
+      else if (s === 'live') setNote(micAsked ? micHint() : '')
+      else if (s === 'idle') setNote('')
     },
     onPartial: (delta, replace) => {
       partial = replace ? delta : joinText(partial, delta)
@@ -240,6 +242,15 @@ function makeComposer(onTeamNote: () => void): Composer {
     syncSend()
   })
 
+  // Where each browser keeps "always allow the mic for this site".
+  const micHint = () => {
+    const ua = navigator.userAgent
+    if (/iPhone|iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1))
+      return /CriOS|FxiOS|EdgiOS/.test(ua) ? "Asked every time? Allow the mic for this site in your browser's settings" : 'Asked every time? aA → Website Settings → Microphone → Allow'
+    if (/Safari/.test(ua) && !/Chrome|Chromium|Edg/.test(ua)) return 'Asked every time? Safari → Settings for this website → Microphone → Allow'
+    if (/Chrome|Edg/.test(ua)) return 'Asked every time? Pick "Allow while visiting the site"'
+    return "Asked every time? Allow the mic for this site in your browser's settings"
+  }
   const setNote = (text: string, isError = false) => {
     note.textContent = text
     note.className = 'ak-note' + (isError ? ' err' : '')
@@ -362,6 +373,12 @@ function makeComposer(onTeamNote: () => void): Composer {
   })
   on(mic, 'click', () => {
     blurButton(mic)
+    // Still on "Ask" for this site: the browser is about to prompt (again), so say how to make it stick.
+    if (getState().ui.voice === 'idle') {
+      micAsked = false
+      navigator.permissions?.query({ name: 'microphone' as PermissionName })
+        .then((p) => void (micAsked = p.state === 'prompt'), () => {}) // Firefox can't query the mic
+    }
     voice.toggle()
   })
   // Keep the textarea focused on press: blurring it drops the iOS keyboard lift
