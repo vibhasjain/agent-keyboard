@@ -92,30 +92,43 @@ export function writePendingResume(jobs: ResumeInput[]): void {
  * check just leaves the job interrupted (the honest default). A no-op unless
  * AK_AUTO_RESUME=1 and we're on Fly (FLY_IMAGE_REF set).
  */
-export async function resumeAfterRedeploy(): Promise<void> {
-  if (process.env.AK_AUTO_RESUME !== "1" || !process.env.FLY_IMAGE_REF) return;
+type Marker = {
+  jobId?: string;
+  siteId?: string;
+  pageSlug?: string;
+  conversationId?: string | null;
+  sessionId?: string | null;
+  imageRef?: string;
+  streaming?: boolean;
+  resumeCount?: number;
+  at?: string;
+};
+
+// Decided once per boot (consuming the markers), before any launch rotates the conversation (check e).
+let decision: Promise<Marker[]> | null = null;
+const decide = () => (decision ??= decideResumes().catch((e) => (console.error("[boot] auto-resume check failed", e), [])));
+
+/** The interrupted jobs this boot continues. Their bar must not re-send their messages as well
+ *  (it did, 2026-12-03, so both got answered twice): GET /jobs/:id/stream waits for this and says resumed:true. */
+export async function resumedJobIds(): Promise<Set<string>> {
+  return new Set((await decide()).map((m) => m.jobId ?? ""));
+}
+
+async function decideResumes(): Promise<Marker[]> {
+  if (process.env.AK_AUTO_RESUME !== "1" || !process.env.FLY_IMAGE_REF) return [];
+  const out: Marker[] = [];
 
   // Every marker, not just SITES: sandbox jobs (virtual sites) resume too.
   let files: string[] = [];
   try {
     files = readdirSync(PENDING_DIR).filter((f) => f.endsWith(".json"));
   } catch {
-    return;
+    return out;
   }
   for (const file of files) {
     const path = join(PENDING_DIR, file);
 
-    let marker: {
-      jobId?: string;
-      siteId?: string;
-      pageSlug?: string;
-      conversationId?: string | null;
-      sessionId?: string | null;
-      imageRef?: string;
-      streaming?: boolean;
-      resumeCount?: number;
-      at?: string;
-    };
+    let marker: Marker;
     let raw: string;
     try {
       raw = readFileSync(path, "utf8");
@@ -160,7 +173,18 @@ export async function resumeAfterRedeploy(): Promise<void> {
       if ((await conversationIdFor(s.id, marker.pageSlug ?? "")) !== marker.conversationId) continue;
       // (f) The old conversation exists for the continuation handoff.
       if (!marker.conversationId || !existsSync(markerPathFor(marker.conversationId))) continue;
+      out.push(marker);
+    } catch (e) {
+      console.error("[boot] auto-resume check failed", e);
+    }
+  }
+  return out;
+}
 
+export async function resumeAfterRedeploy(): Promise<void> {
+  for (const marker of await decide()) {
+    try {
+      const s = getSite(marker.siteId ?? "")!;
       // All checks pass — rotate under the site lock at admission and hand off.
       const ac = new AbortController();
       const input = marker.streaming ? new InputChannel() : null;

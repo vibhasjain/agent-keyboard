@@ -64,7 +64,7 @@ import {
   publishBrowserStatus,
   type JobSnapshot,
 } from "./jobs.js";
-import { writePendingResume, resumeAfterRedeploy } from "./resume.js";
+import { writePendingResume, resumeAfterRedeploy, resumedJobIds } from "./resume.js";
 import { exportPreview, importFrom, mintExportToken, redeemExportToken, streamExport } from "./migrate.js";
 import {
   getJob as dbGetJob,
@@ -1719,15 +1719,14 @@ app.get("/jobs/:jobId/stream", authed, async (req, res) => {
     // session and reconnect forever — the session is over, so say so.
     if ((row.result as { open?: unknown } | null)?.open === true) writeFrame(res, "closed", {});
     else writeFrame(res, "result", row.result ?? {});
-  } else if (row.status === "running" || row.status === "queued") {
-    // In the DB but not the registry: the machine restarted mid-job (an orphan
-    // the boot sweep hasn't reconciled). Report it honestly.
-    writeFrame(res, "error", {
-      kind: "interrupted",
-      detail: "The server restarted before this job finished.",
-    });
   } else {
-    writeFrame(res, "error", row.error ?? { kind: "job_failed", detail: "The job failed." });
+    // running/queued: in the DB but not the registry, so the machine restarted mid-job (an orphan
+    // the boot sweep hasn't reconciled). Report it honestly.
+    const err = row.status === "running" || row.status === "queued"
+      ? { kind: "interrupted", detail: "The server restarted before this job finished." }
+      : (row.error ?? { kind: "job_failed", detail: "The job failed." });
+    // The boot resume continues it: the bar must not re-send its messages too (server/tla/RestartResend).
+    writeFrame(res, "error", (await resumedJobIds()).has(row.job_id) ? { ...err, resumed: true } : err);
   }
   res.end();
 });

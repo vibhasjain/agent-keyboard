@@ -252,7 +252,7 @@ app you're using via its own git repo. When editing, describe the **shipped** pr
   update every living doc it touches to reflect the latest implementation (and its "Last updated" date). New specs go in
   Incremental docs, numbered in order of creation (`11 Name`, the next number after the last).
 - **TLA+ models for concurrent code** (`server/tla/`) — before pushing a change to cron/wake, the job queue and per-site mutex,
-  queued sends and the outbox, or sandbox publish, update the matching model (`CronSlot`, `QueuedSend`) and run
+  queued sends and the outbox, or sandbox publish, update the matching model (`CronSlot`, `QueuedSend`, `RestartResend`) and run
   `server/tla/run.sh` (fetches Java + TLC into `.tmp/tla/dl` once; exits non-zero on a violated invariant). New shared state or a new
   caller with no model gets a small one (~50 lines) first; a race bug that ships gets re-modelled so the fix is proven. Changes there don't redeploy.
 - **Plan first** for non-trivial (3+ step) tasks; verify before marking done — prove it works, don't

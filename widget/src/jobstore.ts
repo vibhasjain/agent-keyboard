@@ -718,7 +718,8 @@ function finishError(data: Record<string, unknown>): void {
   const transient = kind === 'interrupted' || kind === 'not_found'
   // A restart (a deploy, a Sprite's auto-update) cut the job off: the messages it never answered go back
   // to the front of the queue, so they're sent again now that the server is back instead of vanishing.
-  const lost: QueuedInput[] = transient
+  // Unless the server resumes the session itself (resumed): it already holds them (server/tla/RestartResend).
+  const lost: QueuedInput[] = transient && !data.resumed
     ? pendingUserTexts.filter((t) => t.text.trim() || t.attachmentIds?.length).map((t) => ({ ...t, page: lastPage, idemKey: uuid() }))
     : []
   const partial = currentFullText()
