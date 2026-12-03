@@ -281,12 +281,16 @@ export async function publishSandbox(
   ).trim();
   await git(dir, ["push", `--force-with-lease=refs/heads/${sb.branch}:${tip}`, "origin", `${sha}:refs/heads/${sb.branch}`]);
 
-  const before = await liveBody(liveOrigin(sb, parent));
+  // Watch the home page and every URL a changed file could be served at (public/bar.js → /public/bar.js, /bar.js):
+  // a change to only a script leaves the home page's HTML as it was.
+  const changed = (await git(dir, ["diff", "--name-only", base, sha])).trim().split("\n").filter(Boolean);
+  const paths = ["/", ...new Set(changed.flatMap((f) => f.split("/").map((_, i, p) => "/" + p.slice(i).join("/"))))].slice(0, 25);
+  const before = await liveBody(liveOrigin(sb, parent), paths);
   const { url, merged } = process.env.GH_TOKEN ? await mergePr(parent, sb, title, summary, by, message, sha) : await fastForward(dir, parent, sha);
   const conflicts = await retire(sb, parent, { publishedAt: new Date().toISOString(), pr: url }, by, merged);
   let live = false;
   for (const end = Date.now() + 3 * 60_000; !live && Date.now() < end; await new Promise((r) => setTimeout(r, 5000))) {
-    const now = await liveBody(liveOrigin(sb, parent));
+    const now = await liveBody(liveOrigin(sb, parent), paths);
     live = now !== null && now !== before;
   }
   return { pr: url, live, conflicts };
@@ -351,11 +355,17 @@ const LIVE_URL = process.env.AK_LIVE_URL?.replace(/\/+$/, "") || undefined;
 /** Where the live site is served (the menu's "Back to live", the post-publish redirect, MCP sign-in return). */
 export const liveOrigin = (sb: Sandbox | undefined, parent: Site) => LIVE_URL ?? sb?.live ?? origins[parent.id] ?? `https://${parent.domain}`;
 
-/** The live home page's body, to notice when a new deploy is serving. */
-const liveBody = (origin: string) =>
-  fetch(`${origin}/`, { signal: AbortSignal.timeout(10_000) })
-    .then((r) => (r.ok ? r.text() : null))
-    .catch(() => null);
+/** The live site's bodies at `paths` ("/" first), to notice when a new deploy is serving. null if one can't be fetched (a 404 counts as read). */
+async function liveBody(origin: string, paths: string[]): Promise<string | null> {
+  const bodies = await Promise.all(
+    paths.map((p) =>
+      fetch(origin + p, { signal: AbortSignal.timeout(10_000) })
+        .then((r) => (r.ok ? r.text() : `${r.status}`))
+        .catch(() => null),
+    ),
+  );
+  return bodies.includes(null) ? null : bodies.join("\0");
+}
 
 /** Poll the preview until the host has deployed it, up to `ms`. A fresh Netlify
  *  branch deploy flaps 200/404 for a few seconds, so ready = 3 2xx in a row. */
