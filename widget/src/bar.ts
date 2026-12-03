@@ -179,7 +179,7 @@ function makeComposer(onTeamNote: () => void): Composer {
       // No "Listening…" note — the mic button's live state already says it.
       if (s === 'error' && err) setNote(err, true)
       else if (s === 'live') setNote(micAsked ? micHint() : '')
-      else if (s === 'idle') setNote('')
+      else if (s === 'idle' && !micAsked) setNote('') // the hint stays until the message is sent
     },
     onPartial: (delta, replace) => {
       partial = replace ? delta : joinText(partial, delta)
