@@ -61,6 +61,8 @@ function lockBody(): void {
   s.right = '0'
   s.width = '100%'
   s.overflow = 'hidden'
+  // Pinned at the top, a drag on the composer or header reaches the page and pulls-to-refresh (mid-typing).
+  document.documentElement.style.overscrollBehaviorY = 'none'
 }
 function unlockBody(): void {
   if (bodyLockTop == null) return
@@ -71,6 +73,7 @@ function unlockBody(): void {
   s.right = ''
   s.width = ''
   s.overflow = ''
+  document.documentElement.style.overscrollBehaviorY = ''
   window.scrollTo(0, bodyLockTop)
   bodyLockTop = null
 }
