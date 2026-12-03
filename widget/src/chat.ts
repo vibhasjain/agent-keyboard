@@ -756,6 +756,15 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
     },
     { passive: false },
   )
+  // A sandbox preview link in a reply signs you in there too, like the redirect
+  // (the handoff only goes to a host the server lists as one of this site's sandboxes).
+  overlay.addEventListener('click', (e) => {
+    const a = (e.target as HTMLElement | null)?.closest('a')
+    if (!a?.hostname.startsWith('ak-')) return
+    e.preventDefault()
+    const go = () => void (location.href = a.href)
+    void api.listSandboxes(CONFIG.site).then(({ sandboxes }) => (sandboxes.some((s) => new URL(s.url).host === a.host) ? joinSandbox(a.href) : go()), go)
+  })
   shadow.appendChild(overlay)
   show(overlay, false)
 
