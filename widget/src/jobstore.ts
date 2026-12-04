@@ -653,7 +653,7 @@ async function goToSandbox(url: string): Promise<void> {
 
 /** Go to a sandbox preview (or back to live), signed in via a one-time handoff. */
 export async function joinSandbox(url: string): Promise<void> {
-  const { token_hash } = await api.handoff().catch(() => ({ token_hash: '' }))
+  const { token_hash } = await api.handoff().catch(api.handoff).catch(() => ({ token_hash: '' })) // one retry: a first call to a waking server can fail
   location.href = token_hash ? `${url}#ak_handoff=${encodeURIComponent(token_hash)}` : url
 }
 

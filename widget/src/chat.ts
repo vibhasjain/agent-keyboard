@@ -763,7 +763,8 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
     if (!a?.hostname.startsWith('ak-')) return
     e.preventDefault()
     const go = () => void (location.href = a.href)
-    void api.listSandboxes(CONFIG.site).then(({ sandboxes }) => (sandboxes.some((s) => new URL(s.url).host === a.host) ? joinSandbox(a.href) : go()), go)
+    const list = () => api.listSandboxes(CONFIG.site) // one retry, like the handoff
+    void list().catch(list).then(({ sandboxes }) => (sandboxes.some((s) => new URL(s.url).host === a.host) ? joinSandbox(a.href) : go()), go)
   })
   shadow.appendChild(overlay)
   show(overlay, false)
