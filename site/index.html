@@ -12,27 +12,27 @@
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black" />
 <meta name="apple-mobile-web-app-title" content="Agent Keyboard" />
-<title>Agent Keyboard — Change your app by talking to it</title>
-<meta name="description" content="One script tag on your app. Ask for a change — typed, dictated, or photographed — and your own server runs a real Claude Code session that edits your codebase and commits it, right where you're looking. Open source, runs on your own accounts, your keys, MIT." />
+<title>Agent Keyboard — Your personal site in 5 minutes</title>
+<meta name="description" content="Your own personal site in about 5 minutes, all in the browser. Then change it by just asking: type, talk, or snap a photo in the bar on your page, and a real Claude Code session edits it and ships it while you watch. Runs on your own accounts. Open source, MIT." />
 
 <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png?v=5" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6" />
 
 <meta property="og:type" content="website" />
 <meta property="og:title" content="Agent Keyboard" />
-<meta property="og:description" content="Ask for a change, right where you're looking. A real Claude Code session edits your codebase and commits it. Open source, runs on your own accounts, your keys, MIT." />
+<meta property="og:description" content="Your personal site in 5 minutes. Then change it by just asking, right on the page: a real Claude Code session edits it and ships it. Open source, MIT." />
 <meta property="og:url" content="https://agentkeyboard.com/" />
-<meta property="og:image" content="https://agentkeyboard.com/og-twitter-card.jpg?v=5" />
-<meta property="og:image:secure_url" content="https://agentkeyboard.com/og-twitter-card.jpg?v=5" />
+<meta property="og:image" content="https://agentkeyboard.com/og-twitter-card.jpg?v=6" />
+<meta property="og:image:secure_url" content="https://agentkeyboard.com/og-twitter-card.jpg?v=6" />
 <meta property="og:image:type" content="image/jpeg" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
-<meta property="og:image:alt" content="Agent Keyboard prompt bar editing a live app" />
+<meta property="og:image:alt" content="Agent Keyboard: your personal site in 5 minutes, then change it by just asking" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="Agent Keyboard" />
-<meta name="twitter:description" content="Ask for a change, right where you're looking. A real Claude Code session edits your codebase and commits it. Open source, runs on your own accounts, your keys, MIT." />
-<meta name="twitter:image" content="https://agentkeyboard.com/og-twitter-card.jpg?v=5" />
-<meta name="twitter:image:alt" content="Agent Keyboard prompt bar editing a live app" />
+<meta name="twitter:description" content="Your personal site in 5 minutes. Then change it by just asking, right on the page: a real Claude Code session edits it and ships it. Open source, MIT." />
+<meta name="twitter:image" content="https://agentkeyboard.com/og-twitter-card.jpg?v=6" />
+<meta name="twitter:image:alt" content="Agent Keyboard: your personal site in 5 minutes, then change it by just asking" />
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -132,15 +132,9 @@ a:hover{ color:var(--amber); }
 .eyebrow{ font-size:12px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; color:var(--amber); margin-bottom:20px; }
 h1{
   font-weight:500; letter-spacing:-.025em;
-  font-size:clamp(36px, 6.4vw, 64px); line-height:1.05; margin:0 auto; max-width:13em; text-wrap:balance;
-  min-height:2.1em; /* the typed phrase always sits on line two; keep the page below still */
+  font-size:clamp(36px, 6.4vw, 64px); line-height:1.05; margin:0 auto; max-width:16em; text-wrap:balance;
 }
-/* the longest phrase (~9.9em) must fit line two on a phone */
-@media (max-width:439px){ h1{ font-size:min(36px, calc((100vw - 48px) / 10)); } }
 h1 em{ font-style:normal; color:var(--warm); }
-h1 .mode{ white-space:nowrap; }
-h1 .mode::after{ content:""; display:inline-block; width:.06em; height:.9em; margin-left:.04em; vertical-align:-.08em; background:var(--amber); animation:caret 1s steps(1) infinite; }
-@keyframes caret{ 50%{ opacity:0; } }
 .lede{ max-width:56ch; margin:22px auto 0; font-size:clamp(16px,2.3vw,19px); color:var(--ink-2); }
 .lede code{ font-family:var(--mono); font-size:.86em; color:var(--warm); }
 
@@ -292,7 +286,6 @@ footer .meta a:hover{ color:var(--amber); }
 }
 @media (prefers-reduced-motion: reduce){
   .hero .kbd{ animation:none; }
-  h1 .mode::after{ display:none; }
   .conn-line .pulse{ animation:none; opacity:0; }
   .phone iframe{ transition:none; }
   html{ scroll-behavior:auto; }
@@ -325,12 +318,12 @@ footer .meta a:hover{ color:var(--amber); }
       <img src="agent-keyboard-hello.webp?v=2" width="364" height="190" alt="" fetchpriority="high">
     </picture>
     <div class="eyebrow">This page edits itself</div>
-    <h1 aria-label="Change your app by talking to it, texting it, or sharing a note with it.">Change your app by<br><em class="mode" aria-hidden="true">talking to it.</em></h1>
-    <p class="lede">One script tag puts a prompt bar in your app. Type, talk, or snap a photo —
-      a real Claude Code session edits the repo and ships it while you watch.</p>
+    <h1>Your personal site in 5 minutes.<br> <em>Then change it by just asking.</em></h1>
+    <p class="lede">Start from nothing, all in the browser. Then tap the bar on your own page and type, talk,
+      or snap a photo — a real Claude Code session edits your site and ships it while you watch.</p>
 
     <div class="cta-row">
-      <a class="btn primary" id="start-cta" href="/dashboard">Get started</a>
+      <a class="btn primary" id="start-cta" href="/start">Make your site</a>
       <button class="btn ghost demo-cta" type="button"><span aria-hidden="true">✻</span>Take the tour</button>
     </div>
     <p class="claude-cta"><a id="claude-cta" href="https://claude.ai/customize/connectors?modal=add-custom-connector&amp;connectorName=Agent%20Keyboard&amp;connectorUrl=https%3A%2F%2Fagentkeyboard.com%2Fmcp" target="_blank" rel="noopener">or get started in Claude →</a></p>
@@ -370,7 +363,7 @@ footer .meta a:hover{ color:var(--amber); }
           acct.replaceWith(menu);
           menu.closest('.top').classList.add('signed-in');
         }
-        document.getElementById('start-cta').textContent = 'Your sites';
+        Object.assign(document.getElementById('start-cta'), { textContent: 'Your sites', href: '/dashboard' });
         document.querySelectorAll('.demo-cta').forEach(b => b.style.display = 'none');
         if (!me.claude) return;
         const a = document.getElementById('claude-cta');
@@ -401,7 +394,7 @@ footer .meta a:hover{ color:var(--amber); }
   </div>
   <p class="demo-cap">The real bar on a scripted run: ask, it edits the repo, and the page updates right where you're looking.</p>
   <div class="hero-foot">
-    <p class="install-note"><a href="/start">Get your own in about 5 minutes</a>, all in the browser, even if you don't have a site yet. It runs on a Sprite in your own Fly account (about $1/month, covered by Fly's free plan) with your own Claude plan, and hosts your site on Cloudflare Pages' free plan. Open source · MIT.</p>
+    <p class="install-note"><a href="/start">Start yours</a> in about 5 minutes, all in the browser, even if you don't have a site yet. It runs on a Sprite in your own Fly account (about $1/month, covered by Fly's free plan) with your own Claude plan, and hosts your site on Cloudflare Pages' free plan. Open source · MIT.</p>
   </div>
 </div>
 
@@ -512,6 +505,20 @@ footer .meta a:hover{ color:var(--amber); }
   </div>
 </section>
 
+<section id="developers">
+  <div class="wrap">
+    <div class="kicker">For developers</div>
+    <h2>Already have an app? <em>Bring the bar.</em></h2>
+    <p class="sub">One script tag puts the same bar in any app that deploys from a GitHub repo. It commits to your
+      branch and your host redeploys, so your editor, CI and deploys keep working. Or run the whole thing
+      yourself: it's open source under MIT.</p>
+    <div class="cta-row">
+      <a class="btn ghost" href="/start">Add it to your app</a>
+      <a class="btn ghost" href="https://github.com/vibhasjain/agent-keyboard/blob/main/SELF_HOSTING.md">Self-host it</a>
+    </div>
+  </div>
+</section>
+
 <section id="faq">
   <div class="wrap">
     <div class="kicker">Questions</div>
@@ -576,20 +583,6 @@ footer .meta a:hover{ color:var(--amber); }
     addEventListener('scroll', function(){
       if (!raf) raf = requestAnimationFrame(function(){ raf = 0; root.style.setProperty('--y', scrollY); });
     }, { passive: true });
-  })();
-
-  // Hero headline types out each input mode, then backspaces to the next.
-  (function(){
-    var el = document.querySelector('h1 .mode');
-    if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    var modes = ['talking to it.', 'texting it.', 'sharing a note with it.'], i = 0, n = el.textContent.length, del = false;
-    (function tick(){
-      if (!del && n === modes[i].length){ del = true; return setTimeout(tick, 2000); }
-      if (del && n === 0){ del = false; i = (i + 1) % modes.length; return setTimeout(tick, 300); }
-      n += del ? -1 : 1;
-      el.textContent = modes[i].slice(0, n);
-      setTimeout(tick, del ? 40 : 85);
-    })();
   })();
 
   // No browser zoom, ever: the viewport meta + touch-action cover most engines;
