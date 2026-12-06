@@ -545,20 +545,13 @@ app.get("/sites", authed, (req, res) => {
  * Send a prompt to a site. The POST response IS the SSE stream (a tail of the
  * durable job): job → status* → assistant* → result | error.
  */
-// Spec 40: on a hosted Sprite, a teammate's turn first asks the control plane whether they can still push to the site's
-// repo (GitHub decides; a refusal also takes them off the allow-list). A yes is cached 5 min per person; owners, internal and
-// relay calls skip it, and an unreachable control plane lets the turn through. The checkout's pre-push hook asks again,
-// uncached, for the running turns' senders (POST /sites/:id/push-check), so access lost mid-turn still stops the push.
-const teamOk = new Map<string, number>();
-async function teamRefused(user: ReturnType<typeof authedUser>): Promise<string | null> {
-  const email = user?.email?.toLowerCase();
-  if (!user || !email || user.agentKey || ["internal", "relay"].includes(user.id)) return null;
-  return teamCheck(email);
-}
-async function teamCheck(email: string, fresh = false): Promise<string | null> {
+// Spec 40: on a hosted Sprite, the checkout's pre-push hook (POST /sites/:id/push-check) asks the control plane whether each
+// running turn's sender (owners skip) can still push to the site's repo; GitHub decides, and a refusal stops the push with its
+// reason (and takes them off the allow-list). Turns themselves aren't checked, so chat stays open; an unreachable control plane
+// lets the push through.
+async function teamCheck(email: string): Promise<string | null> {
   const key = process.env.AK_FEEDBACK_KEY;
   if (!key || isOwnerEmail(email)) return null;
-  if (!fresh && (teamOk.get(email) ?? 0) > Date.now()) return null;
   const r = await fetch(process.env.AK_TEAM_CHECK_URL || "https://agent-keyboard-cloud.fly.dev/cloud/team-check", {
     method: "POST",
     headers: { "x-ak-feedback": key, "Content-Type": "application/json" },
@@ -566,14 +559,13 @@ async function teamCheck(email: string, fresh = false): Promise<string | null> {
     signal: AbortSignal.timeout(10e3),
   }).catch(() => null);
   if (r?.status === 403) return ((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? "You can no longer push to this site's repo on GitHub.";
-  if (r?.ok) teamOk.set(email, Date.now() + 5 * 60e3);
   return null;
 }
 
 app.post("/sites/:siteId/push-check", authed, async (req, res) => {
   if (authedUser(req)?.id !== "internal") return void res.status(403).json({ error: "the internal secret only" });
   for (const email of runningSenders(req.params.siteId ?? "")) {
-    const refused = await teamCheck(email.toLowerCase(), true);
+    const refused = await teamCheck(email.toLowerCase());
     if (refused) return void res.status(403).json({ error: `${email}: ${refused}` });
   }
   res.json({ ok: true });
@@ -589,11 +581,6 @@ app.post("/sites/:siteId/messages", authed, async (req, res) => {
   const closed = closedReason(getSandbox(site.id));
   if (closed) {
     res.status(410).json({ error: `This sandbox ${closed} — continue at https://${site.sandboxOf!.domain}/` });
-    return;
-  }
-  const refused = await teamRefused(authedUser(req));
-  if (refused) {
-    res.status(403).json({ error: refused });
     return;
   }
   const body = (req.body ?? {}) as {
