@@ -608,18 +608,17 @@ export function mountBar(shadow: ShadowRoot): void {
     ),
   )
 
-  // Managed (hosted) instances: owners sign in from the dashboard's Your sites
-  // (it opens the site signed in) and teammates from their join link, so no form.
+  // Managed (hosted) instances: owners sign in from the dashboard's Your sites and
+  // teammates from its Shared with you (both open the site signed in), so no form.
   const managedFooter = el('div', 'ak-managed-foot', (n) =>
     n.append(
-      el('div', 'ak-setpw-label', (d) => (d.textContent = 'Open this site again from Agent Keyboard to sign back in.')),
+      el('div', 'ak-setpw-label', (d) => (d.textContent = 'Sign in to Agent Keyboard and open this site from there.')),
       el('a', 'ak-managed-go', (a) => {
         a.href = RECOVER_URL
         a.target = '_blank'
         a.rel = 'noopener'
         a.textContent = 'Go to Agent Keyboard'
       }),
-      el('div', 'ak-setpw-label', (d) => (d.textContent = 'Teammate? Ask the owner for a new invite link.')),
     ),
   )
 
