@@ -159,14 +159,23 @@ async function doEnsureCheckout(site: Site): Promise<string> {
   return guardLive(site, dir);
 }
 
-/** A sandbox may only push its own branch: going live is the publish step (a squashed PR + retire). */
+/** A sandbox may only push its own branch: going live is the publish step (a squashed PR + retire). On a hosted Sprite
+ *  (spec 40) every push first re-checks that the running turns' senders can still push to the repo; only a 403 stops it. */
 async function guardLive(site: Site, dir: string): Promise<string> {
-  if (!site.sandboxOf) return dir;
-  const live = site.sandboxOf.branch;
+  const hosted = !!process.env.AK_FEEDBACK_KEY;
+  if (!site.sandboxOf && !hosted) return dir;
+  const live = site.sandboxOf?.branch;
+  const team = hosted
+    ? `f=$(mktemp); code=$(curl -s --max-time 15 -o "$f" -w '%{http_code}' -X POST "http://127.0.0.1:${process.env.PORT ?? 8080}/sites/${site.id}/push-check" -H "x-ak-internal: $AK_INTERNAL_SECRET")\n` +
+      `[ "$code" = 403 ] && { echo "Push refused: $(cat "$f")" >&2; rm -f "$f"; exit 1; }\nrm -f "$f"\n`
+    : "";
   await mkdir(join(dir, ".git", "hooks"), { recursive: true });
   await writeFile(
     join(dir, ".git", "hooks", "pre-push"),
-    `#!/bin/sh\nwhile read -r _ _ ref _; do\n  [ "$ref" = "refs/heads/${live}" ] && { echo "A sandbox never pushes to ${live}. To go live, rebase onto origin/${live}, push ${site.branch}, and use the publish step (POST /sites/${site.id}/publish)." >&2; exit 1; }\ndone\nexit 0\n`,
+    `#!/bin/sh\n` +
+      (live ? `while read -r _ _ ref _; do\n  [ "$ref" = "refs/heads/${live}" ] && { echo "A sandbox never pushes to ${live}. To go live, rebase onto origin/${live}, push ${site.branch}, and use the publish step (POST /sites/${site.id}/publish)." >&2; exit 1; }\ndone\n` : "") +
+      team +
+      `exit 0\n`,
     { mode: 0o755 },
   );
   return dir;

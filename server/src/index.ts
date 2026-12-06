@@ -547,12 +547,18 @@ app.get("/sites", authed, (req, res) => {
  */
 // Spec 40: on a hosted Sprite, a teammate's turn first asks the control plane whether they can still push to the site's
 // repo (GitHub decides; a refusal also takes them off the allow-list). A yes is cached 5 min per person; owners, internal and
-// relay calls skip it, and an unreachable control plane lets the turn through.
+// relay calls skip it, and an unreachable control plane lets the turn through. The checkout's pre-push hook asks again,
+// uncached, for the running turns' senders (POST /sites/:id/push-check), so access lost mid-turn still stops the push.
 const teamOk = new Map<string, number>();
 async function teamRefused(user: ReturnType<typeof authedUser>): Promise<string | null> {
-  const key = process.env.AK_FEEDBACK_KEY, email = user?.email?.toLowerCase();
-  if (!key || !user || !email || user.agentKey || ["internal", "relay"].includes(user.id) || isOwnerEmail(email)) return null;
-  if ((teamOk.get(email) ?? 0) > Date.now()) return null;
+  const email = user?.email?.toLowerCase();
+  if (!user || !email || user.agentKey || ["internal", "relay"].includes(user.id)) return null;
+  return teamCheck(email);
+}
+async function teamCheck(email: string, fresh = false): Promise<string | null> {
+  const key = process.env.AK_FEEDBACK_KEY;
+  if (!key || isOwnerEmail(email)) return null;
+  if (!fresh && (teamOk.get(email) ?? 0) > Date.now()) return null;
   const r = await fetch(process.env.AK_TEAM_CHECK_URL || "https://agent-keyboard-cloud.fly.dev/cloud/team-check", {
     method: "POST",
     headers: { "x-ak-feedback": key, "Content-Type": "application/json" },
@@ -563,6 +569,15 @@ async function teamRefused(user: ReturnType<typeof authedUser>): Promise<string 
   if (r?.ok) teamOk.set(email, Date.now() + 5 * 60e3);
   return null;
 }
+
+app.post("/sites/:siteId/push-check", authed, async (req, res) => {
+  if (authedUser(req)?.id !== "internal") return void res.status(403).json({ error: "the internal secret only" });
+  for (const email of runningSenders(req.params.siteId ?? "")) {
+    const refused = await teamCheck(email.toLowerCase(), true);
+    if (refused) return void res.status(403).json({ error: `${email}: ${refused}` });
+  }
+  res.json({ ok: true });
+});
 
 app.post("/sites/:siteId/messages", authed, async (req, res) => {
   const site = getSite(req.params.siteId ?? "");
