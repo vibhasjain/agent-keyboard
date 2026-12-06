@@ -24,6 +24,7 @@ interface Rec {
 }
 const SR: (new () => Rec) | undefined = (globalThis as any).SpeechRecognition || (globalThis as any).webkitSpeechRecognition
 let rec: Rec | null = null
+let recStopping = false // the mic was tapped off: don't restart on end
 const MIC_BLOCKED = 'Mic blocked — enable it in Safari settings'
 
 function teardownLiveSession(): void {
@@ -123,19 +124,34 @@ export function makeVoice(h: VoiceHandlers): VoiceController {
       }
       if (rec === r) h.onPartial(interim.trim(), true)
     }
+    // Desktop Chrome ends a "continuous" session after a short silence (or a no-speech
+    // error): start it again until the mic is tapped off (flush sets recStopping). Three
+    // ends within a second of starting in a row means it can't listen at all: stop.
+    let started = Date.now(), quick = 0
     r.onerror = (e) => {
-      if (rec !== r) return
+      if (rec !== r || e.error === 'no-speech' || e.error === 'aborted') return // onend follows
       rec = null
       if (e.error === 'not-allowed') h.onState('error', MIC_BLOCKED)
-      else h.onState('idle') // no-speech, aborted, network: just stop
+      else if (e.error === 'network' || e.error === 'service-not-allowed') h.onState('error', "Dictation isn't available in this browser")
+      else h.onState('idle')
       settleFlush()
     }
     r.onend = () => {
       if (rec !== r) return
+      quick = Date.now() - started < 1000 ? quick + 1 : 0
+      if (!recStopping && quick < 3) {
+        started = Date.now()
+        try {
+          return r.start()
+        } catch {
+          /* fall through: stop */
+        }
+      }
       rec = null
       h.onState('idle')
       settleFlush()
     }
+    recStopping = false
     r.start()
     h.onState('live')
   }
@@ -255,6 +271,7 @@ export function makeVoice(h: VoiceHandlers): VoiceController {
       if (rec) {
         const r = rec
         flushResolvers.push(resolve)
+        recStopping = true
         r.stop() // final results arrive, then onend settles
         setTimeout(() => {
           if (rec === r) {

@@ -73,8 +73,9 @@ async function bundle(entry, outfile, gzipBudgetKB, extra = {}) {
 // 43.5: pinch/wheel/double-tap zoom in the photo viewer (~0.6 KB, 2026-11-30).
 // 43.8: queued sends handed to the server at once, as anymcp (~0.15 KB, 2026-12-01).
 // 44.1: no pull-to-refresh under the transcript + the per-browser mic hint (~0.17 KB, 2026-12-03).
-await bundle('src/index.ts', 'dist/widget.js', 44.1)
-await bundle('src/demo/index.ts', 'dist/demo.js', 45)
+// 44.4: browser dictation keeps listening through Chrome's silence cut-offs until the mic is tapped off (~0.12 KB, 2026-12-06).
+await bundle('src/index.ts', 'dist/widget.js', 44.4)
+await bundle('src/demo/index.ts', 'dist/demo.js', 45.3)
 
 // The notes editor (Milkdown Crepe), lazy-loaded by the widget only when Notes
 // opens. Its CSS is bundled separately (resolving Crepe's @imports) and inlined
