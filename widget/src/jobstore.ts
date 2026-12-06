@@ -133,12 +133,21 @@ export function reconcileLiveTurns(history: ConversationMessage[]): boolean {
         ? normTurnText(m.text) === target
         : (!!t.thumbs?.length || !!t.files?.length) && ((m.attachments ?? m.photos ?? 0) > 0 || !!m.thumbs?.length) && !normTurnText(m.text)
       if (matches) {
-        drop.add(i)
         const liveReply = liveTurns[i + 1]
         const liveError = liveTurns[i + 2]?.role === 'error' ? liveTurns[i + 2] : liveTurns[i + 1]?.role === 'error' ? liveTurns[i + 1] : null
         const following = history.slice(j + 1)
         const nextUser = following.findIndex((h) => h.role === 'user')
         const historyReply = (nextUser >= 0 ? following.slice(0, nextUser) : following).find((h) => h.role === 'assistant')
+        // Drop the live reply only once history has it. A fetch that raced the server saving the
+        // reply dropped it (and, matched to an older identical question, the question too) until a
+        // refresh. History's latest question with no reply yet: show it there, keep the live reply.
+        if (liveReply?.role === 'assistant' && !(historyReply && sameTerminalText(historyReply.text, liveReply.text))) {
+          if (nextUser >= 0 || historyReply) continue // an older identical question, answered differently: try a later one
+          drop.add(i)
+          pos = j + 1
+          break
+        }
+        drop.add(i)
         if (liveReply?.role === 'assistant') drop.add(i + 1)
         if (
           liveError &&
