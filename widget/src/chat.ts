@@ -7,7 +7,7 @@ import { getSessionEmail, logout } from './auth'
 import { CONFIG } from './config'
 import { clear as clearNode, el, icon, on, show } from './dom'
 import { chooseGuestDemo, getGuestDemoMessages, getGuestDemoRevision, isGuestDemo, resetGuestDemo, subscribeGuestDemo } from './guest-demo'
-import { beginRestart, clearAfterRestart, discoverJobs, endRestartAttempt, joinSandbox, getActiveFiles, getActivePrompt, getActiveThumbs, getClearEpoch, getLiveTurns, getPendingFollowups, getQueued, getSendEpoch, isBusy, reconcileLiveTurns, start, stop } from './jobstore'
+import { beginRestart, clearAfterRestart, discoverJobs, endRestartAttempt, joinSandbox, getActiveFiles, getActivePrompt, getActiveThumbs, getClearEpoch, getLiveTurns, getUnseenTurnEpoch, getPendingFollowups, getQueued, getSendEpoch, isBusy, reconcileLiveTurns, start, stop } from './jobstore'
 import { keyCard, renderMarkdown, renderUserText } from './markdown'
 import { getState, patchUi, subscribe, type Subagent, type TodoItem } from './state'
 
@@ -1211,6 +1211,7 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
   let wasExpanded = false
   let seenClearEpoch = getClearEpoch()
   let seenSendEpoch = getSendEpoch()
+  let seenUnseenTurnEpoch = getUnseenTurnEpoch()
   const render = () => {
     if (isGuestDemo() && getGuestDemoRevision() !== seenGuestRevision) {
       history = [...getGuestDemoMessages()]
@@ -1228,6 +1229,11 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
       cursor = null
       loaded = false
       renderedKey = ''
+    }
+    // A turn ended while the stream was away: refetch the tail (now, or on the next open).
+    if (getUnseenTurnEpoch() !== seenUnseenTurnEpoch) {
+      seenUnseenTurnEpoch = getUnseenTurnEpoch()
+      lastLoadTurnCount = -1
     }
     // A signed-out visitor belongs here now: the tour (or an empty transcript)
     // reads above, and bar.ts keeps the login form in the footer the whole time.

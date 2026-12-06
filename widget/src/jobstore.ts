@@ -95,6 +95,22 @@ export function getClearEpoch(): number {
   return clearEpoch
 }
 
+// Bumped when a turn this bar was showing ended without its result reaching it
+// (the stream dropped, then re-attached to a resting or closed session, which
+// replays no result): the transcript refetches history, or that turn vanishes
+// until a refresh (xia, 2026-12-06).
+let unseenTurnEpoch = 0
+export function getUnseenTurnEpoch(): number {
+  return unseenTurnEpoch
+}
+function turnEndedUnseen(): void {
+  if (!prompt && !pendingUserTexts.length && !activeThumbs?.length && !activeFiles?.length) return
+  prompt = ''
+  pendingUserTexts = []
+  activeThumbs = activeFiles = undefined
+  unseenTurnEpoch++
+}
+
 // Bumped on every send from this device, so the expanded chat can force-scroll to
 // the just-sent message even if the user had scrolled up (e.g. a voice/external send).
 let sendEpoch = 0
@@ -477,6 +493,7 @@ function onFrame(name: string, data: Record<string, unknown>): void {
       flushQueue()
     }
     // idle: a streaming session resting between turns (the server skips the replay).
+    if (data.idle === true) turnEndedUnseen()
     setStreaming({ disconnected: false, idle: data.idle === true })
     return
   }
@@ -632,6 +649,7 @@ function onTurnComplete(data: Record<string, unknown>): void {
 // The streaming session closed (idle / lifetime cap / stop). Turns already landed
 // per-turn, so just finalize — no extra bubble.
 function finishSession(): void {
+  turnEndedUnseen()
   const finishedId = jobId ?? `sess-${Date.now()}`
   markHandled(jobId ?? '')
   clearPersist()
