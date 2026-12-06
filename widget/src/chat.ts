@@ -1123,6 +1123,9 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
       return
     }
     loading = true
+    // -2 marks this fetch. A refetch forced while it's in flight (-1: a turn ended unseen, the tab
+    // came back) must survive it, or this older read hides that turn's reply (TurnShown.tla).
+    lastLoadTurnCount = -2
     // Cross-device: attach to a job another device started. First open only —
     // tail refreshes after local turns don't need a jobs probe.
     if (!loaded) void discoverJobs()
@@ -1136,7 +1139,7 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
     } finally {
       loaded = true
       loading = false
-      lastLoadTurnCount = getLiveTurns().length
+      if (lastLoadTurnCount === -2) lastLoadTurnCount = getLiveTurns().length
       renderedKey = ''
       render()
       toBottom()
