@@ -23,6 +23,7 @@ import { takeSandboxRedirect } from "./sandboxes.js";
 import { emit } from "./events.js";
 import { getSite } from "./sites.js";
 import { needsReview } from "./auth.js";
+import { emailReviewers } from "./team.js";
 import { wakeForJob } from "./cron.js";
 
 const TERMINAL = new Set<JobStatus>(["done", "error", "interrupted"]);
@@ -110,7 +111,8 @@ function emitTurn(job: Job, failed: boolean): void {
     const site = getSite(job.siteId);
     if (site && !site.sandboxOf && git.branch === site.branch && process.env.AK_INTERNAL_SECRET)
       void needsReview(job.sender).then((r) =>
-        r ? fetch(`http://127.0.0.1:${process.env.PORT ?? 8080}/sites/${site.id}/messages`, {
+        r ? (void emailReviewers(site, job.sender!, `${job.sender} pushed to ${site.domain} without review`, `${git.headSha!.slice(0, 7)} ("${git.subject ?? ""}") went straight to ${site.branch}, which is live. Check it, or ask the bar on ${site.domain} to revert it.`, repo.includes("github.com") ? `${repo.replace(/\.git$/, "")}/commit/${git.headSha}` : `https://${site.domain}/`),
+          fetch(`http://127.0.0.1:${process.env.PORT ?? 8080}/sites/${site.id}/messages`, {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-ak-internal": process.env.AK_INTERNAL_SECRET! },
           body: JSON.stringify({
@@ -118,7 +120,7 @@ function emitTurn(job: Job, failed: boolean): void {
             page: "/",
             sender: "Agent Keyboard",
           }),
-        }).then((x) => x.body?.cancel()) : undefined,
+        }).then((x) => x.body?.cancel())) : undefined,
       ).catch(() => {});
   }
 }

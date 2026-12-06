@@ -40,7 +40,7 @@ import { buildPrompt, noteTz, mcpFor, isTeammate, runMessageJob, runStreamingSes
 import { acquireSiteLock, checkoutPath, commitFile, removeCheckout, ensureCheckout, resetCheckoutToOrigin, startCheckoutPruning, tryAcquireSiteLock } from "./checkouts.js";
 import { stageUpload, stageFileUpload, resolveAttachments, purgeStaleUploads, outputPath } from "./photos.js";
 import { readConversation } from "./conversation.js";
-import { addTeamNote, card, emailMention, esc, handleOf, markClicked, noticeUrl, sendEmail } from "./team.js";
+import { addTeamNote, card, emailMention, emailReviewers, esc, handleOf, markClicked, noticeUrl, sendEmail } from "./team.js";
 import { NOTE_IMAGE_TYPES, deleteNote, listNotes, noteImagePath, noteMeta, noteTree, notesNote, readNote, saveNoteImage, validNoteImage, validNoteName, validOrder, writeNote, writeOrder } from "./notes.js";
 import { startJobsCron, wakeCheck } from "./cron.js";
 import { mintRealtimeToken } from "./realtime.js";
@@ -1061,6 +1061,9 @@ app.post("/sites/:siteId/publish", authed, async (req, res) => {
           }),
         }).then(async (r) => (await r.body?.cancel(), r.ok)).catch(() => false)
       : false;
+    const live = getSite(site.sandboxOf.id);
+    if (by === sb.createdBy && live)
+      void emailReviewers(live, by, `${by} asked you to review a change on ${live.domain}`, `${typeof req.body?.title === "string" ? req.body.title : ""}\n${typeof req.body?.summary === "string" ? req.body.summary.slice(0, 2000) : ""}\n\nPreview: ${preview}\nTo publish it, open the bar on ${live.domain}: it's in the settings menu's sandbox list.`.trim(), preview);
     res.status(403).json({
       error: `${sb.createdBy}'s changes need review: only the site owner or a teammate who doesn't need review can publish this sandbox`,
       ...(by === sb.createdBy ? { sentForReview: asked, tell: "Tell the user it has been sent for review and is waiting for the owner or a teammate to publish it." } : {}),

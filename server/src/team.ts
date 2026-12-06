@@ -15,6 +15,7 @@ import { sessionIdFor, spawnEnv } from "./claude.js";
 import type { ChatMessage } from "./conversation.js";
 import type { Site } from "./config.js";
 import { listNotes } from "./notes.js";
+import { needsReview, siteMembers } from "./auth.js";
 
 /** The @handle for an email: its local part. */
 export const handleOf = (email: string) => email.split("@")[0]!.toLowerCase();
@@ -175,6 +176,22 @@ export async function emailMention(opts: {
     notices.set(notice.id, notice);
   }
   await saveNotices();
+}
+
+/** Spec 40 M4: email a review request or an unreviewed push to everyone who may review it (owners and members who
+ *  don't need review), where this server sends mail (RESEND_API_KEY), as mentions do. Never throws. */
+export async function emailReviewers(site: Site, from: string, subject: string, text: string, url: string): Promise<void> {
+  if (!process.env.RESEND_API_KEY) return;
+  for (const to of await siteMembers(site.id).catch(() => [] as string[])) {
+    if (to === from.toLowerCase() || (await needsReview(to))) continue;
+    await sendEmail(
+      to,
+      subject,
+      card(`<div style="font-size:20px;line-height:1.35;color:#f5f1ea;padding-bottom:18px;">${esc(subject)}</div><div style="white-space:pre-wrap;">${esc(text)}</div>`, { href: url, label: "Open it" }),
+      `${text}\n\n${url}`,
+      from,
+    ).catch((err) => console.error("[review] email failed", to, err));
+  }
 }
 
 /** A notice's destination, for the /n/<id> landing page. */
