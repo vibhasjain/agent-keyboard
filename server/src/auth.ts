@@ -150,19 +150,39 @@ export function pathScopeNote(user: AuthedUser | undefined, siteId: string): str
 // Runtime-provisioned emails (allowed-emails.json on the volume), cached
 // briefly so the auth hot path doesn't stat the disk per request.
 const LIST_TTL_MS = 10_000;
-let listCache: { entries: Map<string, UserScope | null>; at: number } = { entries: new Map(), at: 0 };
-async function provisionedEntries(): Promise<Map<string, UserScope | null>> {
+let listCache: { entries: Map<string, UserScope | null>; review: Set<string>; at: number } = { entries: new Map(), review: new Set(), at: 0 };
+async function loadList(): Promise<typeof listCache> {
   const now = Date.now();
-  if (now - listCache.at < LIST_TTL_MS) return listCache.entries;
+  if (now - listCache.at < LIST_TTL_MS) return listCache;
   let entries = new Map<string, UserScope | null>();
+  const review = new Set<string>();
   try {
     const raw = await readDataFile("agent-keyboard/allowed-emails.json");
-    if (raw) entries = parseAllowedList(raw);
+    if (raw) {
+      entries = parseAllowedList(raw);
+      for (const e of JSON.parse(raw)) if (e?.review === true && typeof e.email === "string") review.add(e.email.toLowerCase().trim());
+    }
   } catch {
     /* unreadable list = nobody extra */
   }
-  listCache = { entries, at: now };
-  return entries;
+  listCache = { entries, review, at: now };
+  return listCache;
+}
+async function provisionedEntries(): Promise<Map<string, UserScope | null>> {
+  return (await loadList()).entries;
+}
+
+/** A teammate whose changes need review (spec 40 M4, set per teammate by a hosted site's owner). Owners never do. */
+export async function needsReview(email?: string): Promise<boolean> {
+  return !!email && !isOwnerEmail(email) && (await loadList()).review.has(email.toLowerCase().trim());
+}
+
+/** The per-turn note for a sender who needs review: build in a sandbox, never push live (rides the user turn like pathScopeNote). */
+export async function reviewNote(email: string | undefined, sandboxes: boolean): Promise<string> {
+  if (!(await needsReview(email))) return "";
+  return sandboxes
+    ? `\n\n[Server note — sent by ${email}, whose changes need review: build this request in a sandbox without asking (even a small change), and never commit or push to the live branch here. In that sandbox they can't publish: the owner or a teammate who doesn't need review does.]`
+    : `\n\n[Server note — sent by ${email}, whose changes need review, but this site has no sandboxes: make no commit or push, and reply that the site owner has to turn review off for them, or make the change themselves.]`;
 }
 
 /** Allowed → the user's scope (null = unrestricted); not allowed → undefined. */

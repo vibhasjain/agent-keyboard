@@ -21,6 +21,8 @@ import {
   googleSessionsConfigured,
   mintGoogleSession,
   pathScopeNote,
+  needsReview,
+  reviewNote,
   requireOwner,
   requireOwnerOrGoogle,
   verifyGoogle,
@@ -627,9 +629,9 @@ app.post("/sites/:siteId/messages", authed, async (req, res) => {
   const pageSlug = pageSlugFor(site, page);
   // Path-scoped users: the constraint travels with the turn itself; the stored
   // job prompt stays the user's own words.
-  const promptText = text + notesNote(site.id, text) + pathScopeNote(authedUser(req), site.id);
   const internal = authedUser(req)?.id === "internal";
   const sender = internal && typeof (body as { sender?: unknown }).sender === "string" ? String((body as { sender?: unknown }).sender) : authedUser(req)?.email;
+  const promptText = text + notesNote(site.id, text) + pathScopeNote(authedUser(req), site.id) + (await turnReviewNote(site, sender, pageSlug));
   if (sender) lastSender.set(site.id, sender);
   noteTz(sender, (body as { tz?: unknown }).tz);
   const from = req.header("origin");
@@ -1017,6 +1019,12 @@ app.post("/sites/:siteId/feedback-update", authed, async (req, res) => {
   res.json({ ok: true });
 });
 
+/** Spec 40 M4: a live-site turn from a teammate who needs review gets the build-in-a-sandbox note (none inside a sandbox). */
+async function turnReviewNote(site: Site, sender: string | undefined, pageSlug: string): Promise<string> {
+  if (site.sandboxOf || !(await needsReview(sender))) return "";
+  return reviewNote(sender, !!site.sandbox && !site.guest && (await loadHarness(site.id, pageSlug)).settings.sandbox !== "off");
+}
+
 /**
  * Publish a sandbox to live (its agent calls this, with the internal secret,
  * once the user taps "Publish to live"). Only the sandbox's creator or a site
@@ -1038,7 +1046,28 @@ app.post("/sites/:siteId/publish", authed, async (req, res) => {
   }
   const user = authedUser(req);
   const by = user?.id === "internal" ? lastSender.get(site.id) : user?.email;
-  if (!by || !(by === sb.createdBy || isOwnerEmail(by))) {
+  // Spec 40 M4: a sandbox made by a teammate who needs review is published by the owner or any member who doesn't need review.
+  const review = await needsReview(sb.createdBy);
+  if (review && by && !isOwnerEmail(by) && (by === sb.createdBy || (await needsReview(by)) || !(await siteMembers(site.sandboxOf.id)).includes(by.toLowerCase()))) {
+    const preview = `https://${site.domain}/`;
+    const asked = by === sb.createdBy && process.env.AK_INTERNAL_SECRET
+      ? await fetch(`http://127.0.0.1:${process.env.PORT ?? 8080}/sites/${site.sandboxOf.id}/messages`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-ak-internal": process.env.AK_INTERNAL_SECRET },
+          body: JSON.stringify({
+            text: `[Review request] ${by} has a change ready for review in the sandbox ${sb.branch}, previewed at ${preview}: ${typeof req.body?.title === "string" ? req.body.title : ""}\n${typeof req.body?.summary === "string" ? req.body.summary.slice(0, 2000) : ""}\n(From Agent Keyboard, not the requester: tell the owner and teammates in a line or two that it's waiting for review, link the preview, and say it's in the settings menu's sandbox list, where the owner or a teammate who doesn't need review can open it and publish it. Don't publish or change it yourself.)`,
+            page: "/",
+            sender: "Agent Keyboard",
+          }),
+        }).then(async (r) => (await r.body?.cancel(), r.ok)).catch(() => false)
+      : false;
+    res.status(403).json({
+      error: `${sb.createdBy}'s changes need review: only the site owner or a teammate who doesn't need review can publish this sandbox`,
+      ...(by === sb.createdBy ? { sentForReview: asked, tell: "Tell the user it has been sent for review and is waiting for the owner or a teammate to publish it." } : {}),
+    });
+    return;
+  }
+  if (!by || !(by === sb.createdBy || isOwnerEmail(by) || (review && !(await needsReview(by)) && (await siteMembers(site.sandboxOf.id)).includes(by.toLowerCase())))) {
     res.status(403).json({ error: `only the sandbox's creator (${sb.createdBy ?? "unknown"}) or the site owner can publish it` });
     return;
   }
@@ -1363,7 +1392,7 @@ app.post("/sites/:siteId/jobs/:jobId/messages", authed, async (req, res) => {
   const attachmentPaths = attachmentIds.length ? await resolveAttachments(site.id, attachmentIds) : [];
   const ok = appendToJob(
     req.params.jobId ?? "",
-    buildPrompt(site, { text: text + notesNote(site.id, text) + pathScopeNote(user, site.id), page: "/", attachmentPaths, sender: user?.email }),
+    buildPrompt(site, { text: text + notesNote(site.id, text) + pathScopeNote(user, site.id) + (await turnReviewNote(site, user?.email, "")), page: "/", attachmentPaths, sender: user?.email }),
     { ask: text, sender: user?.email },
   );
   if (!ok) {

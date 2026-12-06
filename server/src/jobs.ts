@@ -22,6 +22,7 @@ import { withBrowserStatus } from "./screen.js";
 import { takeSandboxRedirect } from "./sandboxes.js";
 import { emit } from "./events.js";
 import { getSite } from "./sites.js";
+import { needsReview } from "./auth.js";
 import { wakeForJob } from "./cron.js";
 
 const TERMINAL = new Set<JobStatus>(["done", "error", "interrupted"]);
@@ -104,6 +105,21 @@ function emitTurn(job: Job, failed: boolean): void {
       ...(repo.includes("github.com") ? { url: `${repo.replace(/\.git$/, "")}/commit/${git.headSha}` } : {}),
       ask: job.ask.slice(0, 300),
     }).catch(() => {});
+    // Spec 40 M4: a teammate who needs review got changes onto live anyway (the deploy key is on the box, so the
+    // prompt can't stop a push, only report it). Tell the live conversation.
+    const site = getSite(job.siteId);
+    if (site && !site.sandboxOf && git.branch === site.branch && process.env.AK_INTERNAL_SECRET)
+      void needsReview(job.sender).then((r) =>
+        r ? fetch(`http://127.0.0.1:${process.env.PORT ?? 8080}/sites/${site.id}/messages`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-ak-internal": process.env.AK_INTERNAL_SECRET! },
+          body: JSON.stringify({
+            text: `[Unreviewed push] ${job.sender}, whose changes need review, pushed ${git.headSha!.slice(0, 7)} ("${git.subject ?? ""}") straight to ${site.branch}, which is live. (From Agent Keyboard, not the requester: tell the owner in a line or two, with the commit, so they can check it or revert it. Don't revert it yourself.)`,
+            page: "/",
+            sender: "Agent Keyboard",
+          }),
+        }).then((x) => x.body?.cancel()) : undefined,
+      ).catch(() => {});
   }
 }
 
