@@ -640,6 +640,7 @@ button::-moz-focus-inner{ border:0; }
 .ak-key .ak-icon-btn[data-armed]{ color:#f97066; border-color:#f97066; }
 .ak-key b{ flex-basis:100%; font-family:var(--ak-mono); font-size:12px; color:var(--ak-ink2); }
 .ak-key input, .ak-key code{ flex:1 1 160px; min-width:0; font:12.5px var(--ak-mono); color:var(--ak-ink); background:transparent; border:1px solid var(--ak-line); border-radius:8px; padding:7px 10px; overflow-wrap:anywhere; }
+.ak-key input{ font-size:var(--ak-fs-input); } /* under 16px iOS zooms on focus */
 
 @media (pointer:coarse){
   .ak-opt{ min-height:44px; padding:10px 12px; }
