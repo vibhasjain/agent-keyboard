@@ -26,7 +26,7 @@ import { SITES, type Site } from "./sites.js";
 
 const execFileP = promisify(execFile);
 const MAX_BYTES = 200 * 1024 * 1024;
-const SETTINGS_KEYS = ["model", "effort", "maxBudgetUsd", "maxContextTokens", "idleRotateMinutes", "idleRotateMinTokens", "turnMaxContextTokens", "cron", "pages"];
+const SETTINGS_KEYS = ["model", "effort", "maxBudgetUsd", "maxContextTokens", "idleRotateMinutes", "idleRotateMinTokens", "idleAction", "turnMaxContextTokens", "cron", "pages"];
 const TOP = new Set(["notes", "memory", "skills", "settings.json", "summary.md", "manifest.json", "sandboxes", "notes-archive", "env.enc", "work"]);
 const WORK_MAX = 50 * 1024 * 1024; // the agent's .tmp/ working files, opt-in
 const WORK_SKIP = new Set(["notes", "notes-archive", "uploads", "outputs"]); // top-level .tmp/ dirs that move another way, or not at all

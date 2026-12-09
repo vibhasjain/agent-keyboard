@@ -226,6 +226,15 @@ export async function prepareConversation(siteId: string, pageSlug: string, harn
   if (usage?.conversationId !== conversationId) usage = await readSessionUsage(siteId, conversationId);
   const reason = force ?? rotationReason(usage, harness.settings);
   let handoff = "";
+  const site = getSite(siteId);
+  if (reason === "idle" && harness.settings.idleAction === "compact" && usage && !usage.freshCron && site &&
+      sessionFileExists(checkoutPath(siteId), sessionIdFor(conversationId)) &&
+      await runCompactTurn(site, sessionIdFor(conversationId), checkoutPath(siteId), harness).catch(() => false)) {
+    // Restart the idle clock so a turn that dies before writing usage can't re-compact on every message.
+    await writeLastUsage(siteId, { ...usage, at: new Date().toISOString() }, pageSlug).catch(() => {});
+    console.log(`[session-rotation] site=${siteId} page=${pageSlug || "/"} context=${usage.contextTokens} reason=idle compacted`);
+    return { conversationId, handoff, lastUsage: null };
+  }
   if (reason) {
     if (reason !== "fresh cron") handoff = shortHandoff((await readConversation(siteId, { pageSlug, limit: 20 })).messages);
     conversationId = await rotateConversation(siteId, pageSlug, conversationId);

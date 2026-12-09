@@ -286,6 +286,7 @@ There is no settings UI. The agent's own runtime is steered in the same chat:
   | `maxContextTokens` | `150000` | Rotate at CLI-process admission when the last call's input + cache tokens exceed this. |
   | `idleRotateMinutes` | `60` | Idle threshold measured from the previous turn's end. |
   | `idleRotateMinTokens` | `60000` | Idle chats rotate only above this size; small chats retain history. |
+  | `idleAction` | `rotate` | `compact` keeps an idle session and runs `/compact` on it instead of starting fresh (falls back to rotate if the compact fails). |
   | `turnMaxContextTokens` | `300000` | Stop the running process when any model call exceeds this context. |
   | `maxBudgetUsd` | `10` | CLI `--max-budget-usd` once per process, covering all live follow-ups. |
 

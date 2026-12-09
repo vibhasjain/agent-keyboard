@@ -37,6 +37,7 @@ export interface ContextSettings {
   idleRotateMinTokens?: number;
   turnMaxContextTokens?: number;
   maxBudgetUsd?: number;
+  idleAction?: "rotate" | "compact";
 }
 
 export interface PageSettings extends ContextSettings {
@@ -81,7 +82,7 @@ interface Knob {
 }
 
 export const CONTEXT_DEFAULTS = { maxContextTokens: 150_000, idleRotateMinutes: 60, idleRotateMinTokens: 60_000, turnMaxContextTokens: 300_000, maxBudgetUsd: 5 };
-const PAGE_KEYS = ["model", "effort", ...Object.keys(CONTEXT_DEFAULTS)];
+const PAGE_KEYS = ["model", "effort", "idleAction", ...Object.keys(CONTEXT_DEFAULTS)];
 
 const KNOBS: Knob[] = [
   ...Object.entries(CONTEXT_DEFAULTS).map(([key, value]): Knob => ({
@@ -130,6 +131,16 @@ const KNOBS: Knob[] = [
     },
     toArgs: (v) => ["--permission-mode", typeof v === "string" ? v : "bypassPermissions"],
     describe: `"permissionMode": ${MODES.map((m) => `"${m}"`).join(" | ")} (default bypassPermissions)`,
+  },
+  {
+    key: "idleAction",
+    validate: (v, warn) => {
+      if (v === undefined || v === null || v === "") return undefined;
+      if (v === "rotate" || v === "compact") return v;
+      warn(`idleAction must be "rotate" or "compact" — ignored`);
+      return undefined;
+    },
+    describe: `"idleAction": "rotate" | "compact" (default rotate) — what happens to a session idle past idleRotateMinutes and over idleRotateMinTokens: rotate starts a fresh session with a short excerpt of the last messages; compact keeps the session and compacts it first (a real summary, costs one /compact)`,
   },
   {
     key: "compactNow",
