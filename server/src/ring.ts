@@ -1,5 +1,5 @@
 // Ring webhook — the smart ring's phone app POSTs a voice transcription here and
-// we hand it to the owner over the WhatsApp bridge. WhatsApp is the ONLY
+// we hand it to the owner over the bridge (wa-bridge, Telegram since 2026-12). It is the ONLY
 // channel: an unreachable bridge logs and answers non-2xx, and the phone re-sends
 // the note with the next press. The server never emails the owner (owner
 // decision 2026-09-03, after intermittent 5s bridge timeouts quietly turned ring
@@ -112,21 +112,21 @@ async function whatsappOnce(text: string): Promise<string | null> {
   }
 }
 
-/** The WhatsApp bridge — the only delivery channel. Two attempts (the bridge is
+/** The bridge (Telegram) — the only delivery channel. Two attempts (the bridge is
  *  intermittently slow); if the retry misses too we log it and drop this press,
  *  and the phone re-sends the recording alongside the next one. */
 async function whatsapp(text: string): Promise<boolean> {
   if (!WA_BRIDGE_URL || !WA_API_TOKEN || !WA_TO) {
-    console.error("[ring] whatsapp bridge not configured — dropping this press");
+    console.error("[ring] bridge not configured — dropping this press");
     return false;
   }
   for (let attempt = 1; attempt <= WA_ATTEMPTS; attempt++) {
     const why = await whatsappOnce(text);
     if (!why) return true;
     if (attempt < WA_ATTEMPTS) {
-      console.warn(`[ring] whatsapp bridge miss on attempt ${attempt}/${WA_ATTEMPTS} (${why}) — retrying`);
+      console.warn(`[ring] bridge miss on attempt ${attempt}/${WA_ATTEMPTS} (${why}) — retrying`);
     } else {
-      console.error(`[ring] whatsapp bridge failed after ${WA_ATTEMPTS} attempts (${why}) — dropping this press`);
+      console.error(`[ring] bridge failed after ${WA_ATTEMPTS} attempts (${why}) — dropping this press`);
     }
   }
   return false;
@@ -227,12 +227,12 @@ export function ringRouter(): express.Router {
         if (!(await whatsapp(transcription))) {
           // Non-2xx: the phone re-sends this recording with the next one, so a
           // bridge blip costs a delay, not the note — and never an email.
-          finish(502, { error: "whatsapp bridge unavailable" });
+          finish(502, { error: "bridge unavailable" });
           return;
         }
         delivered.add(idemKey);
-        console.log(`[ring] delivered via whatsapp age=${age}`);
-        finish(200, { ok: true, via: "whatsapp" });
+        console.log(`[ring] delivered via telegram age=${age}`);
+        finish(200, { ok: true, via: "telegram" });
       })().catch((err) => finish(500, { error: String(err).slice(0, 300) }));
     });
     req.pipe(bb);

@@ -28,11 +28,11 @@ missing-file build error by committing an empty one. It compiled, it uploaded,
 it passed processing, and it opened on the owner's phone as a black screen —
 every bridge call was a 401.
 
-So `ci_scripts/ci_post_clone.sh` now **refuses to build** when `WA_API_TOKEN`
-is unset, rather than producing a working-looking app that cannot talk to
-wa-bridge. If a run fails there, the fix is the workflow's secret environment
-variable in App Store Connect — **never** a token committed to the repo. Say
-so and stop; do not work around it.
+Since build 1043 a release build carries no bridge token at all: each phone
+signs in for its own (since 1059, with its Telegram number and code). So
+`ci_scripts/ci_post_clone.sh` writes an empty `Secrets.xcconfig` (only Debug
+reads it, for the simulator tests) and the cloud never needs `WA_API_TOKEN`.
+Never commit a token to the repo to "fix" a build.
 
 **Never touch `CURRENT_PROJECT_VERSION` for a cloud build.** Xcode Cloud
 overwrites `CFBundleVersion` with its own auto-incrementing counter at archive
