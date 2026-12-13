@@ -90,7 +90,7 @@ function ensureBot(origin: string): Promise<string> {
   botName ??= (async () => {
     const me = await bot<{ username: string }>("getMe", {});
     const base = (process.env.AK_PUBLIC_URL || origin).replace(/\/$/, "");
-    await bot("setWebhook", { url: `${base}/telegram/webhook`, secret_token: webhookSecret, allowed_updates: ["message"] });
+    await bot("setWebhook", { url: `${base}/telegram/webhook`, secret_token: webhookSecret, allowed_updates: ["message", "callback_query"] });
     return me.username;
   })().catch((e) => {
     botName = null;
@@ -98,6 +98,7 @@ function ensureBot(origin: string): Promise<string> {
   });
   return botName;
 }
+if (TOKEN && process.env.AK_PUBLIC_URL) ensureBot("").catch((e) => console.error(`[telegram] webhook: ${e.message}`)); // (re)point it at boot
 
 // ─── the settings menu ────────────────────────────────────────────────────
 
@@ -160,11 +161,14 @@ export const tgHtml = (md: string) =>
             .replace(/^(\s*)[-*] /gm, "$1• "),
     )
     .join("");
-/** sendMessage as HTML, falling back to the plain text if Telegram can't parse it. */
-const sendRich = (chat: number | string, text: string) =>
-  bot<{ message_id: number }>("sendMessage", { chat_id: chat, text: tgHtml(text), parse_mode: "HTML", link_preview_options: { is_disabled: true } }).catch(() =>
-    bot<{ message_id: number }>("sendMessage", { chat_id: chat, text, link_preview_options: { is_disabled: true } }),
-  );
+/** sendMessage as HTML, falling back to the plain text if Telegram can't parse it. A ```options block becomes tap buttons
+ *  (each sends its line back, like the bar's). */
+const sendRich = (chat: number | string, text: string) => {
+  const opts: string[] = [];
+  text = text.replace(/\n*```options[^\n]*\n([\s\S]*?)\n?```/g, (_, b: string) => (opts.push(...b.split("\n").map((l) => l.trim()).filter(Boolean)), ""));
+  const base = { chat_id: chat, link_preview_options: { is_disabled: true }, ...(opts.length && { reply_markup: { inline_keyboard: opts.slice(0, 20).map((o, i) => [{ text: o.slice(0, 200), callback_data: `o${i}` }]) } }) };
+  return bot<{ message_id: number }>("sendMessage", { ...base, text: tgHtml(text), parse_mode: "HTML" }).catch(() => bot<{ message_id: number }>("sendMessage", { ...base, text }));
+};
 
 /** Fit `body` + `tail` into one message, cutting the body. */
 const fit = (body: string, tail: string) => (body.length + tail.length <= MAX ? body + tail : body.slice(0, MAX - tail.length - 1) + "…" + tail);
@@ -233,18 +237,27 @@ export async function telegramInbound(siteId: string, email: string, text: strin
   return r.status;
 }
 
+interface Message {
+  message_id: number;
+  chat: { id: number; type: string };
+  text?: string;
+  reply_to_message?: { message_id: number };
+  reply_markup?: { inline_keyboard?: { text: string }[][] };
+}
 interface Update {
-  message?: {
-    message_id: number;
-    chat: { id: number; type: string };
-    text?: string;
-    reply_to_message?: { message_id: number };
-  };
+  message?: Message;
+  callback_query?: { id: string; data?: string; message?: Message };
 }
 
 /** One update from our own bot's webhook (already checked against webhookSecret). */
 export async function telegramUpdate(u: Update): Promise<void> {
-  const m = u.message;
+  const cq = u.callback_query;
+  const tap = cq?.message && /^o(\d+)$/.exec(cq.data ?? "");
+  if (cq) await bot("answerCallbackQuery", { callback_query_id: cq.id }).catch(() => {});
+  // A tapped option button: its label, sent as a reply to the notification it's on.
+  const m: Message | undefined = tap
+    ? { ...cq.message!, text: cq.message!.reply_markup?.inline_keyboard?.[+tap[1]!]?.[0]?.text, reply_to_message: cq.message }
+    : u.message;
   if (!m || m.chat?.type !== "private") return;
   const chat = m.chat.id;
   const text = (m.text ?? "").trim();
@@ -277,6 +290,7 @@ export async function telegramUpdate(u: Update): Promise<void> {
   const code = await telegramInbound(to.site, email, text, to.page).catch(() => 502);
   if (code !== 200)
     return void say(code === 403 ? `You're no longer a member of ${domain}.` : code === 410 ? "That sandbox is closed. Open the live site to continue." : `Couldn't send it (${code}). Try again in a minute.`);
-  if (replied) await bot("setMessageReaction", { chat_id: chat, message_id: m.message_id, reaction: [{ type: "emoji", emoji: "👀" }] }).catch(() => say("Sent."));
+  if (tap) await Promise.all([bot("editMessageReplyMarkup", { chat_id: chat, message_id: m.message_id }).catch(() => {}), say(`→ ${text}`)]);
+  else if (replied) await bot("setMessageReaction", { chat_id: chat, message_id: m.message_id, reaction: [{ type: "emoji", emoji: "👀" }] }).catch(() => say("Sent."));
   else await say(`→ ${domain}`);
 }
