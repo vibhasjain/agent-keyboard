@@ -476,7 +476,8 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
   const demoResetItem = menuItem('restart', 'Start tour over')
   const sandboxBox = el('div') // the live site's open sandboxes, filled on open
   const keysBox = el('div') // the site's key names (spec 37), filled on open
-  menu.append(identity, sandboxBox, keysBox, notesItem, stopItem, restartItem, compactItem, refreshItem, logoutItem, demoResetItem)
+  const telegramBox = el('div') // Telegram notifications (spec 41), filled on open
+  menu.append(identity, sandboxBox, keysBox, telegramBox, notesItem, stopItem, restartItem, compactItem, refreshItem, logoutItem, demoResetItem)
   show(menu, false)
 
   const scroll = el('div', 'ak-ov-scroll')
@@ -521,7 +522,8 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
       refreshBusyMenu()
       clearNode(sandboxBox)
       clearNode(keysBox)
-      if (!guest && email) void fillSandboxes(), void fillKeys()
+      clearNode(telegramBox)
+      if (!guest && email) void fillSandboxes(), void fillKeys(), void fillTelegram()
     }
   }
   // Sandbox switcher: tap one to join it (signed in there via a handoff).
@@ -565,6 +567,50 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
     const toggle = menuItem('chevron-down', `Keys (${env.length})`, 'Keys saved for the agent. Values are never shown.')
     on(toggle, 'click', () => show(list, !!list.style.display))
     keysBox.replaceChildren(toggle, list)
+  }
+  // Telegram (spec 41): connect once, then on or off per site. Hidden where this server can't send.
+  const fillTelegram = async () => {
+    const t = await api.telegram(CONFIG.site).catch(() => null)
+    if (!menuOpen || !t?.available) return
+    if (!t.linked || !t.on) {
+      const item = menuItem('bell', t.linked ? 'Telegram: off · Turn on' : 'Connect Telegram', 'Get a Telegram message when your requests on this site finish, and reply there.')
+      on(item, 'click', () => void (t.linked ? setTelegram(true) : connectTelegram(item)))
+      return void telegramBox.replaceChildren(item)
+    }
+    const list = el('div', 'ak-sb-list')
+    show(list, false)
+    const toggle = menuItem('bell', 'Telegram: on', 'You get a Telegram message when your requests on this site finish.')
+    toggle.setAttribute('aria-expanded', 'false')
+    on(toggle, 'click', () => {
+      const open = toggle.getAttribute('aria-expanded') != 'true'
+      toggle.setAttribute('aria-expanded', '' + open)
+      show(list, open)
+    })
+    const off = menuItem('x', 'Turn off for this site')
+    on(off, 'click', () => void setTelegram(false))
+    const unlink = menuItem('logout', 'Disconnect Telegram', 'Stop every message and unlink your Telegram.')
+    on(unlink, 'click', () => void api.telegram(CONFIG.site, 'DELETE').catch(() => null).then(fillTelegram))
+    list.append(off, unlink)
+    telegramBox.replaceChildren(toggle, list)
+  }
+  const setTelegram = (enable: boolean) => api.telegram(CONFIG.site, 'POST', { on: enable }).catch(() => null).then(fillTelegram)
+  const connectTelegram = async (item: HTMLButtonElement) => {
+    const tab = window.open('', '_blank') // opened within the tap so it isn't blocked; sent to Telegram once the link is ready
+    renderMenuItem(item, 'bell', 'Opening Telegram…', true)
+    try {
+      const { url } = await api.telegramLink(CONFIG.site)
+      if (tab) tab.location.href = url
+      else location.href = url
+    } catch {
+      tab?.close()
+      return renderMenuItem(item, 'bell', "Couldn't connect. Tap to retry")
+    }
+    renderMenuItem(item, 'bell', 'Tap Start in Telegram…', true)
+    for (let i = 0; i < 40 && menuOpen; i++) {
+      await new Promise((r) => setTimeout(r, 3000))
+      if ((await api.telegram(CONFIG.site).catch(() => null))?.linked) break
+    }
+    if (menuOpen) void fillTelegram()
   }
   // A key card's form saves (in the transcript it then tells the agent), its buttons reveal or remove.
   const keyForm = (announce: boolean) => async (e: Event) => {

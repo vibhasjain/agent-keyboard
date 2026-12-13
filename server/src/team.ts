@@ -16,6 +16,7 @@ import type { ChatMessage } from "./conversation.js";
 import type { Site } from "./config.js";
 import { listNotes } from "./notes.js";
 import { needsReview, siteMembers } from "./auth.js";
+import { notify } from "./telegram.js";
 
 /** The @handle for an email: its local part. */
 export const handleOf = (email: string) => email.split("@")[0]!.toLowerCase();
@@ -162,6 +163,9 @@ export async function emailMention(opts: {
           `<div style="border-left:2px solid #211f1c;padding:2px 0 2px 12px;margin:0 0 10px;font-size:13.5px;"><span style="color:#e7d3b8;">${esc(l.who)}</span><br><span style="white-space:pre-wrap;">${withLinks(l.text)}</span></div>`,
       )
       .join("");
+  const page = new URL(url).pathname;
+  for (const email of to)
+    void notify(site.id, email, `${handleOf(from)} mentioned you on ${host}${page === "/" ? "" : page}\n\n${ask ? `The ask: ${ask}\n\n` : ""}${clip(`${handleOf(from)}: ${text}`, 3000)}\n\nOpen: ${url}\nReply to this message to answer there.`, page);
   const plain = [ask && `The ask: ${ask}`, s && `Context: ${s.summary}`, ...lines.map((l) => `${l.who}: ${l.text}`), ...[...linked].map(([n, h]) => `#${n}: ${h}`)].filter(Boolean).join("\n\n");
   for (const email of to) {
     const notice: Notice = { id: randomUUID(), from, to: email, url, sentAt: new Date().toISOString() };

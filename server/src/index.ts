@@ -78,6 +78,7 @@ import {
 } from "./jobstore.js";
 import { openSse, startKeepalive, writeFrame } from "./sse.js";
 import { readEvents, setOnHookDisabled, setWebhook } from "./events.js";
+import { telegramDisconnect, telegramInbound, telegramLink, telegramSet, telegramStatus, telegramUpdate, webhookSecret } from "./telegram.js";
 import { startBrowserDetection, streamScreen, withBrowserStatus } from "./screen.js";
 
 const SERVER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -907,6 +908,51 @@ app.delete("/sites/:siteId/secrets/out/:name", authed, (req, res) => {
 
 // Spec 23: a hosted instance's agent sends a bug report (only after the user
 // confirms it); this forwards it to the control plane, which hands it to halo's inbox.
+// ─── Telegram notifications (Notes spec 41): the settings menu's row, and replies from Telegram ───
+function telegramUser(req: Request, res: Response): { site: Site; email: string; auth?: string } | null {
+  const site = getSite(req.params.siteId ?? "");
+  if (!site) return void res.status(404).json({ error: "unknown site" }), null;
+  if (denySite(req, res, site.id)) return null;
+  const user = authedUser(req);
+  if (!user || user.id === "internal" || user.id === "relay" || !user.email?.includes("@")) return void res.status(403).json({ error: "sign in to the bar" }), null;
+  return { site, email: user.email, auth: req.header("authorization") };
+}
+const telegramFail = (res: Response) => (e: Error & { status?: number }) =>
+  void (console.error(`[telegram] ${e.message}`), res.status(e.status && e.status < 500 ? e.status : 502).json({ error: e.message }));
+app.get("/sites/:siteId/telegram", authed, (req, res) => {
+  const u = telegramUser(req, res);
+  if (u) telegramStatus(u.site.id, u.email, u.auth).then((s) => res.json(s), telegramFail(res));
+});
+app.post("/sites/:siteId/telegram/link", authed, (req, res) => {
+  const u = telegramUser(req, res);
+  const origin = publicOrigin || `${/^(localhost|127\.)/.test(req.get("host") ?? "") ? "http" : "https"}://${req.get("host")}`;
+  if (u) telegramLink(u.site.id, u.email, u.auth, origin).then((l) => res.json(l), telegramFail(res));
+});
+app.post("/sites/:siteId/telegram", authed, (req, res) => {
+  const u = telegramUser(req, res);
+  if (u) telegramSet(u.site.id, u.email, (req.body as { on?: unknown })?.on === true, u.auth).then((s) => res.json(s), telegramFail(res));
+});
+app.delete("/sites/:siteId/telegram", authed, (req, res) => {
+  const u = telegramUser(req, res);
+  if (u) telegramDisconnect(u.email, u.auth).then(() => res.json({ ok: true }), telegramFail(res));
+});
+// The control plane forwards a reply to the master bot here (internal secret); membership is checked again.
+app.post("/sites/:siteId/telegram/inbound", authed, async (req, res) => {
+  if (authedUser(req)?.id !== "internal") return void res.status(403).json({ error: "internal only" });
+  const { email, text, page } = (req.body ?? {}) as Record<string, unknown>;
+  if (typeof email !== "string" || typeof text !== "string" || !text.trim() || text.length > 20_000) return void res.status(400).json({ error: "email and text required" });
+  const code = await telegramInbound(req.params.siteId ?? "", email, text.trim(), typeof page === "string" && page.startsWith("/") ? page : "/");
+  res.status(code).json(code === 200 ? { ok: true } : { error: `not sent (${code})` });
+});
+// Our own bot's webhook (TELEGRAM_BOT_TOKEN): Telegram signs it with the secret_token we set.
+app.post("/telegram/webhook", (req, res) => {
+  const got = Buffer.from(req.header("x-telegram-bot-api-secret-token") ?? "");
+  const want = Buffer.from(webhookSecret);
+  if (!want.length || got.length !== want.length || !timingSafeEqual(got, want)) return void res.sendStatus(401);
+  res.sendStatus(200); // answer at once: Telegram retries slow webhooks
+  void telegramUpdate(req.body ?? {}).catch((e) => console.error(`[telegram] update failed: ${(e as Error).message}`));
+});
+
 app.post("/sites/:siteId/feedback", authed, async (req, res) => {
   const key = process.env.AK_FEEDBACK_KEY;
   const site = getSite(req.params.siteId ?? "");

@@ -378,6 +378,14 @@ credentials into Supabase (Project Settings → Auth → SMTP), and paste the te
 directory's README. Then `fly secrets set RESEND_API_KEY=re_... EMAIL_FROM="Agent Keyboard <invites@yourdomain.com>"`
 and the provision-user flow and @mentions send branded emails.
 
+### Telegram notifications (optional)
+
+Make a bot with [@BotFather](https://t.me/BotFather) (`/newbot`), then
+`fly secrets set TELEGRAM_BOT_TOKEN=<its token>` (with `AK_PUBLIC_URL` set: the bot's webhook goes to
+`<AK_PUBLIC_URL>/telegram/webhook`). The bar's settings menu then shows **Connect Telegram**: each person links
+their Telegram once, turns it on per site, and gets a message when their requests finish (or fail, ship, or
+someone emails them a mention). Replying to one sends it to that page as them.
+
 ---
 
 ## Webhooks: tell other apps when something happens
