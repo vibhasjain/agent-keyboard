@@ -143,6 +143,29 @@ export async function telegramDisconnect(email: string, auth?: string): Promise<
 
 // ─── out ──────────────────────────────────────────────────────────────────
 
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/** Our replies' Markdown as Telegram HTML (bold, code, links, headings, bullets). Every tag is emitted in pairs, so it always parses. */
+export const tgHtml = (md: string) =>
+  md
+    .split(/(```[\s\S]*?```|`[^`\n]+`)/)
+    .map((part, i) =>
+      i % 2
+        ? part.startsWith("```")
+          ? `<pre>${esc(part.replace(/^```[^\n]*\n?/, "").replace(/\n?```$/, ""))}</pre>`
+          : `<code>${esc(part.slice(1, -1))}</code>`
+        : esc(part)
+            .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+            .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>')
+            .replace(/^#{1,6} +(.+)$/gm, "<b>$1</b>")
+            .replace(/^(\s*)[-*] /gm, "$1• "),
+    )
+    .join("");
+/** sendMessage as HTML, falling back to the plain text if Telegram can't parse it. */
+const sendRich = (chat: number | string, text: string) =>
+  bot<{ message_id: number }>("sendMessage", { chat_id: chat, text: tgHtml(text), parse_mode: "HTML", link_preview_options: { is_disabled: true } }).catch(() =>
+    bot<{ message_id: number }>("sendMessage", { chat_id: chat, text, link_preview_options: { is_disabled: true } }),
+  );
+
 /** Fit `body` + `tail` into one message, cutting the body. */
 const fit = (body: string, tail: string) => (body.length + tail.length <= MAX ? body + tail : body.slice(0, MAX - tail.length - 1) + "…" + tail);
 
@@ -151,11 +174,11 @@ export async function notify(siteId: string, email: string | undefined, text: st
   if (!telegramMode || !isEmail(email)) return;
   try {
     if (!(await member(siteId, email))) return;
-    if (telegramMode === "cloud") return void (await retry(() => cloud("/cloud/notify", { email, site: siteId, page, text })));
+    if (telegramMode === "cloud") return void (await retry(() => cloud("/cloud/notify", { email, site: siteId, page, text, html: tgHtml(text) })));
     const s = await load();
     const l = s.links[email.toLowerCase()];
     if (!l?.sites.includes(parentId(siteId))) return;
-    const m = await retry(() => bot<{ message_id: number }>("sendMessage", { chat_id: l.chat, text, link_preview_options: { is_disabled: true } }));
+    const m = await retry(() => sendRich(l.chat, text));
     s.msgs[`${l.chat}:${m.message_id}`] = s.last[l.chat] = { site: siteId, page };
     const keys = Object.keys(s.msgs);
     for (const k of keys.slice(0, Math.max(0, keys.length - 500))) delete s.msgs[k];
