@@ -11,6 +11,7 @@ import { DATA_DIR, checkoutPath, createRemoteBranch, ensureCheckout, git, lastUs
 import type { Site } from "./config.js";
 import { NOTES_BASE, mergeNotes } from "./notes.js";
 import { emit } from "./events.js";
+import { notify } from "./telegram.js";
 
 export interface Sandbox {
   id: string; // `<parent>--sb-<slug>`
@@ -107,6 +108,8 @@ async function retire(sb: Sandbox, parent: Site, mark: Partial<Sandbox>, by: str
     ...(mark.pr ? { pr: mark.pr } : {}),
     ...(commit ? { commit } : {}),
   }).catch(() => {});
+  if (mark.publishedAt)
+    void notify(parent.id, sb.createdBy, `✓ Your sandbox ${slug} is live on ${parent.domain}${by !== sb.createdBy ? ` (published by ${by})` : ""}.${mark.pr ? `\n${mark.pr}` : ""}\n\nOpen: https://${parent.domain}/\nReply to this message to continue on the live site.`);
   return conflicts;
 }
 

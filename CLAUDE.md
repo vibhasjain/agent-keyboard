@@ -117,6 +117,13 @@ owner's site ──<script src="…/widget.js" data-site="mysite">──┐
   removes one (the settings menu's Keys list). The agent pipes a value it hands over into `POST /sites/:id/secrets/out?name=&keep=`
   (internal secret; AES-GCM sealed in `/data/agent-keyboard/secrets-out.enc`, 24 h unless `keep`, for the requester of the running turn,
   `&for=` picks among running senders) and posts a `reveal NAME` block: a masked card whose View/Copy fetch `GET …/secrets/out/:name` (no-store) only on tap.
+- **Telegram notifications** (spec 41, `server/src/telegram.ts`) — a member taps **Connect Telegram** in the settings menu
+  (`POST /sites/:id/telegram/link` → a single-use `t.me/<bot>?start=` link), then switches it on or off per site (`GET|POST|DELETE /sites/:id/telegram`).
+  Each turn of theirs sends one message (`notifyTurn` from `emitTurn`: right away if no tab is watching the job, else after 30 s unless they
+  sent another message), plus their sandbox published and mentions emailed to them; membership is checked on every send. A reply (or a plain
+  message: the last one's page) is sent to that page as them (`telegramInbound` → internal `POST /sites/:id/messages`). Own bot with
+  `TELEGRAM_BOT_TOKEN` (webhook `POST /telegram/webhook`, links in `/data/agent-keyboard/telegram.json`); on a Sprite, the control plane's master
+  bot (`/cloud/telegram/*`, `/cloud/notify`, with the Sprite key plus the user's own session; replies come to `POST /sites/:id/telegram/inbound`). Neither: hidden.
 - **Hosted feedback** (spec 23) — on a hosted Sprite (`AK_FEEDBACK_KEY` set by the control plane), the agent may, only when the user
   asks and confirms, `POST /sites/:id/feedback` (internal secret). That goes to the control plane's `/cloud/feedback`, then to this server's
   `POST /sites/halo/feedback-inbox` (`x-ak-feedback` = `AK_FEEDBACK_INBOX_SECRET`), which writes a note in the **Feedback** folder plus a

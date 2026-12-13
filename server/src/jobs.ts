@@ -25,6 +25,7 @@ import { getSite } from "./sites.js";
 import { needsReview } from "./auth.js";
 import { emailReviewers } from "./team.js";
 import { wakeForJob } from "./cron.js";
+import { notifyTurn, telegramTouch } from "./telegram.js";
 
 const TERMINAL = new Set<JobStatus>(["done", "error", "interrupted"]);
 const DB_THROTTLE_MS = 2_000;
@@ -54,6 +55,7 @@ interface Job {
   priority: number; // submit-time lane: higher runs first among admissible jobs
   admitted: boolean; // false while still in the pending queue (no lock, no CLI)
   pageSlug: string; // conversation dimension: "" = the site root
+  page: string; // the path the turn was sent from (where a Telegram reply goes back to)
   status: JobStatus;
   statusLine: Record<string, unknown>;
   lastAssistant: Record<string, unknown> | null;
@@ -83,8 +85,11 @@ interface Job {
 /** Site events for a finished or failed turn (Notes spec 21). Never throws. */
 function emitTurn(job: Job, failed: boolean): void {
   const base = { job_id: job.jobId, site: job.siteId, sender: job.sender, ask: job.ask.slice(0, 300) };
+  const watching = job.subscribers.size > 0;
   if (failed) {
-    void emit(job.siteId, "job.failed", { ...base, error: String(job.error?.detail ?? job.error?.kind ?? "failed").slice(0, 500) }).catch(() => {});
+    const error = String(job.error?.detail ?? job.error?.kind ?? "failed").slice(0, 500);
+    void emit(job.siteId, "job.failed", { ...base, error }).catch(() => {});
+    notifyTurn({ siteId: job.siteId, page: job.page, sender: job.sender, ask: job.ask, error, watching });
     return;
   }
   const r = job.result ?? {};
@@ -95,8 +100,12 @@ function emitTurn(job: Job, failed: boolean): void {
     duration_ms: Date.now() - job.turnStart,
   }).catch(() => {});
   const git = r.git as { changed?: boolean; pushed?: boolean; headSha?: string; branch?: string; subject?: string } | undefined;
+  const repo = getSite(job.siteId)?.repo ?? "";
+  const shipped = git?.changed && git.pushed && git.headSha
+    ? { subject: git.subject ?? git.headSha.slice(0, 7), ...(repo.includes("github.com") ? { url: `${repo.replace(/\.git$/, "")}/commit/${git.headSha}` } : {}) }
+    : undefined;
+  notifyTurn({ siteId: job.siteId, page: job.page, sender: job.sender, ask: job.ask, reply: String(r.reply ?? ""), shipped, watching });
   if (git?.changed && git.pushed && git.headSha) {
-    const repo = getSite(job.siteId)?.repo ?? "";
     void emit(job.siteId, "push", {
       job_id: job.jobId,
       site: job.siteId,
@@ -381,6 +390,7 @@ export async function startJob(opts: {
     priority: Math.max(-100, Math.min(100, Math.trunc(opts.priority ?? 0) || 0)),
     admitted: false,
     pageSlug: opts.pageSlug ?? "",
+    page: opts.page,
     status: "queued",
     statusLine: { phase: "queued", detail: "Waiting for a free slot" },
     lastAssistant: null,
@@ -407,6 +417,7 @@ export async function startJob(opts: {
     turnStart: now,
   };
   registry.set(jobId, job);
+  telegramTouch(opts.siteId, opts.sender);
   if (opts.idemKey) idem.set(opts.idemKey, { jobId, at: now });
 
   await insertJob({
@@ -488,7 +499,7 @@ export function appendToJob(jobId: string, text: string, turn?: { ask: string; s
     job.updatedAt = job.turnStart = Date.now();
     job.idle = false;
     wakeForJob(); // a follow-up turn too (see admission)
-    if (turn) Object.assign(job, { ask: turn.ask, sender: turn.sender ?? "" });
+    if (turn) Object.assign(job, { ask: turn.ask, sender: turn.sender ?? "" }), telegramTouch(job.siteId, turn.sender);
   }
   return ok;
 }
