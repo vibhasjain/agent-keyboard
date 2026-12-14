@@ -7,7 +7,7 @@
 // the links and the per-site switches, and forwards replies to POST /sites/:id/telegram/inbound. Neither: hidden.
 // Sends are best-effort and never hold up a turn.
 
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readDataFile, writeDataFile } from "./checkouts.js";
 import { siteMembers } from "./auth.js";
 import { parentId } from "./sandboxes.js";
@@ -167,7 +167,9 @@ const sendRich = (chat: number | string, text: string) => {
   const opts: string[] = [];
   text = text.replace(/\n*```options[^\n]*\n([\s\S]*?)\n?```/g, (_, b: string) => (opts.push(...b.split("\n").map((l) => l.trim()).filter(Boolean)), ""));
   const base = { chat_id: chat, link_preview_options: { is_disabled: true }, ...(opts.length && { reply_markup: { inline_keyboard: opts.slice(0, 20).map((o, i) => [{ text: o.slice(0, 200), callback_data: `o${i}` }]) } }) };
-  return bot<{ message_id: number }>("sendMessage", { ...base, text: tgHtml(text), parse_mode: "HTML" }).catch(() => bot<{ message_id: number }>("sendMessage", { ...base, text }));
+  return bot<{ message_id: number }>("sendMessage", { ...base, text: tgHtml(text), parse_mode: "HTML" }).catch((e: Error) =>
+    /can't parse/i.test(e.message) ? bot<{ message_id: number }>("sendMessage", { ...base, text }) : Promise.reject(e), // not after a timeout: it may have sent
+  );
 };
 
 /** Fit `body` + `tail` into one message, cutting the body. */
@@ -178,7 +180,8 @@ export async function notify(siteId: string, email: string | undefined, text: st
   if (!telegramMode || !isEmail(email)) return;
   try {
     if (!(await member(siteId, email))) return;
-    if (telegramMode === "cloud") return void (await retry(() => cloud("/cloud/notify", { email, site: siteId, page, text, html: tgHtml(text) })));
+    const id = randomUUID(); // the same on a retry, so the control plane sends it once
+    if (telegramMode === "cloud") return void (await retry(() => cloud("/cloud/notify", { id, email, site: siteId, page, text, html: tgHtml(text) })));
     const s = await load();
     const l = s.links[email.toLowerCase()];
     if (!l?.sites.includes(parentId(siteId))) return;
