@@ -20,7 +20,7 @@ export const telegramMode: "bot" | "cloud" | null = TOKEN ? "bot" : CLOUD_KEY ? 
 /** The webhook's secret_token, derived from the bot token so there's nothing else to configure. */
 export const webhookSecret = TOKEN ? createHash("sha256").update(`ak-telegram:${TOKEN}`).digest("hex").slice(0, 48) : "";
 const MAX = 4096; // Telegram's limit for one message
-const WAIT_MS = 30_000; // a watched turn waits this long for the sender's next message before notifying
+const WAIT_MS = 120_000; // a watched turn waits this long for the sender's next message before notifying
 
 const isEmail = (s?: string | null): s is string => !!s && /^[^@\s]+@[^@\s]+$/.test(s);
 const member = async (siteId: string, email: string) =>
@@ -201,7 +201,7 @@ export function telegramTouch(siteId: string, email?: string): void {
   if (telegramMode && isEmail(email)) lastSent.set(`${parentId(siteId)}\n${email.toLowerCase()}`, Date.now());
 }
 
-/** A turn ended: tell its sender now if no tab is watching it, else in 30 s unless they've sent another message by then. */
+/** A turn ended: tell its sender now if no tab is watching it, else in 2 min unless they've sent another message by then. */
 export function notifyTurn(t: {
   siteId: string;
   page: string;
@@ -276,14 +276,15 @@ export async function telegramUpdate(u: Update): Promise<void> {
     const l = (s.links[c.email] ??= { chat, sites: [] });
     l.chat = chat;
     if (!l.sites.includes(c.site)) l.sites.push(c.site);
+    s.last[chat] = { site: c.site, page: "/" }; // a plain message before any notification goes to its home page
     await save();
-    return void say(`Connected to ${getSite(c.site)?.domain ?? c.site} as ${c.email}. You'll get a message here when your requests there finish. Reply to one to answer it. /stop disconnects.`);
+    return void say(`Connected to ${getSite(c.site)?.domain ?? c.site} as ${c.email}. You'll get a message here when your requests there finish. Reply to one to answer it, or send a message to start a new request. /stop disconnects.`);
   }
   const email = Object.keys(s.links).find((e) => s.links[e]!.chat === chat);
   if (!email) return void say(`This chat isn't connected. ${connect}`);
   if (text === "/stop") return void (await telegramDisconnect(email));
   if (!text) return void say("Only text for now: photos and voice notes aren't sent yet.");
-  if (text.startsWith("/")) return void say("Reply to a notification to answer it. /stop disconnects.");
+  if (text.startsWith("/")) return void say("Send a message to start a request, or reply to a notification to answer it. /stop disconnects.");
   const replied = m.reply_to_message ? s.msgs[`${chat}:${m.reply_to_message.message_id}`] : undefined;
   const to = replied ?? s.last[chat];
   if (!to) return void say("Nothing to answer yet. Reply to a notification once you get one.");
