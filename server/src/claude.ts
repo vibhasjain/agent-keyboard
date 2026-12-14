@@ -227,7 +227,7 @@ export async function prepareConversation(siteId: string, pageSlug: string, harn
   const reason = force ?? rotationReason(usage, harness.settings);
   let handoff = "";
   const site = getSite(siteId);
-  if (reason === "idle" && harness.settings.idleAction === "compact" && usage && !usage.freshCron && site &&
+  if (reason === "idle" && usage && !usage.freshCron && site &&
       sessionFileExists(checkoutPath(siteId), sessionIdFor(conversationId)) &&
       await runCompactTurn(site, sessionIdFor(conversationId), checkoutPath(siteId), harness).catch(() => false)) {
     // Restart the idle clock so a turn that dies before writing usage can't re-compact on every message.
