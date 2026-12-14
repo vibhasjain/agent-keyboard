@@ -232,7 +232,13 @@ export function notifyTurn(t: {
   const body = `${t.error ? `⚠ Failed on ${where}` : `✓ ${where}`}\n\n${/^(Scheduled run|From Agent Keyboard): /.test(t.ask) ? "" : "You: "}${t.ask.trim()}\n\n${t.error ? `Error: ${t.error}` : (t.reply ?? "").trim() || "(no reply)"}`;
   const tail = `${t.shipped ? `\n\nShipped: ${t.shipped.subject}${t.shipped.url ? `\n${t.shipped.url}` : ""}` : ""}\n\nOpen: ${open}\nReply to this message to answer.`;
   const send = () => (lastSent.get(`${parentId(t.siteId)}\n${sender.toLowerCase()}`) ?? 0) <= ended && void notify(t.siteId, sender, fit(body, tail), page);
-  if (t.watching) setTimeout(send, WAIT_MS).unref();
+  // A hosted Sprite freezes soon after the turn, so the timer can fire only at the next wake: usually their own next
+  // message, whose request is handled after overdue timers. Fired late, look again in 10 s, once that message has counted.
+  const wait = (ms: number): void => {
+    const due = Date.now() + ms;
+    setTimeout(() => (Date.now() > due + 5_000 ? wait(10_000) : send()), ms).unref();
+  };
+  if (t.watching) wait(WAIT_MS);
   else send();
 }
 
