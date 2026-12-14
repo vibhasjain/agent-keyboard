@@ -117,7 +117,8 @@ async function retire(sb: Sandbox, parent: Site, mark: Partial<Sandbox>, by: str
       void siteMembers(parent.id).then(async (ms) => {
         for (const m of ms) if (m !== sb.createdBy?.toLowerCase() && !(await needsReview(m))) void notify(parent.id, m, `✓ Auto-fix ${slug} is live on ${parent.domain}${msg}`);
       });
-  }
+  } else if (by !== sb.createdBy)
+    void notify(parent.id, sb.createdBy, `Your sandbox ${slug} on ${parent.domain} was archived ${by === "idle" ? `after ${IDLE_DAYS} idle days` : `by ${by}`}: its branch is deleted, its notes are kept on live.\n\nOpen: https://${parent.domain}/`);
   return conflicts;
 }
 
@@ -187,6 +188,7 @@ export async function pruneSandboxes(
       }
     } else if (warned <= used && now - used >= (IDLE_DAYS - WARN_DAYS) * DAY_MS) {
       await warn(sb).catch(() => {});
+      void notify(sb.id, sb.createdBy, `Your sandbox ${sb.id.split(SEP)[1]} has been idle for ${IDLE_DAYS - WARN_DAYS} days and will be archived in ${WARN_DAYS} (branch deleted, notes kept on live).\n\nOpen: ${sb.url}\nReply to this message to keep it.`);
       sb.warnedAt = new Date(now).toISOString();
       await save();
     }
