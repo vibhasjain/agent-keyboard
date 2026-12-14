@@ -49,6 +49,8 @@ interface ResumeInput {
   streaming: boolean;
   prompt: string;
   resumeCount: number;
+  sender: string;
+  ask: string;
 }
 
 /**
@@ -76,6 +78,8 @@ export function writePendingResume(jobs: ResumeInput[]): void {
         streaming: job.streaming,
         intent: String(job.prompt ?? "").slice(0, 200),
         resumeCount: job.resumeCount,
+        sender: job.sender,
+        ask: job.ask.slice(0, 4000),
         at: new Date().toISOString(),
       };
       writeFileSync(join(PENDING_DIR, `${safe(job.siteId)}.json`), JSON.stringify(marker));
@@ -101,6 +105,8 @@ type Marker = {
   imageRef?: string;
   streaming?: boolean;
   resumeCount?: number;
+  sender?: string;
+  ask?: string;
   at?: string;
 };
 
@@ -191,7 +197,8 @@ export async function resumeAfterRedeploy(): Promise<void> {
       const pageSlug = marker.pageSlug ?? "";
       // ponytail: lossy page reconstruction; only feeds the "[Sent from]" prompt line
       const page = pageSlug ? `/${pageSlug}` : "/";
-      await startJob({
+      const job = await startJob({
+        sender: marker.sender, // so its end still notifies the person whose turn it finishes (Telegram)
         siteId: s.id,
         prompt: CONTINUATION,
         page,
@@ -207,6 +214,7 @@ export async function resumeAfterRedeploy(): Promise<void> {
         sessionId: marker.sessionId ?? null,
         resumeCount: (marker.resumeCount ?? 0) + 1,
       });
+      if (marker.ask) job.ask = marker.ask; // their original ask, not the continuation prompt
       console.log(`[resume] auto-resumed ${s.id} after redeploy (chain ${(marker.resumeCount ?? 0) + 1})`);
     } catch (e) {
       console.error("[boot] auto-resume launch failed", e);

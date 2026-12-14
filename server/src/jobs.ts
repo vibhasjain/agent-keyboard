@@ -573,6 +573,8 @@ export function runningResumeInputs(): {
   streaming: boolean;
   prompt: string;
   resumeCount: number;
+  sender: string;
+  ask: string;
 }[] {
   const out: {
     jobId: string;
@@ -583,6 +585,8 @@ export function runningResumeInputs(): {
     streaming: boolean;
     prompt: string;
     resumeCount: number;
+    sender: string;
+    ask: string;
   }[] = [];
   for (const job of registry.values()) {
     if (job.status !== "running") continue;
@@ -598,6 +602,8 @@ export function runningResumeInputs(): {
       streaming: job.streaming,
       prompt: job.prompt,
       resumeCount: job.resumeCount,
+      sender: job.sender,
+      ask: job.ask,
     });
   }
   return out;
