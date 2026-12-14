@@ -10,7 +10,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readDataFile, writeDataFile } from "./checkouts.js";
 import { siteMembers } from "./auth.js";
-import { parentId } from "./sandboxes.js";
+import { getSandbox, joinLink, parentId } from "./sandboxes.js";
 import { getSite } from "./sites.js";
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN ?? "";
@@ -225,9 +225,12 @@ export function notifyTurn(t: {
   const sender = t.sender;
   const page = t.page.startsWith("/") ? t.page : "/";
   const ended = Date.now();
+  const sb = site.sandboxOf ? getSandbox(t.siteId) : undefined;
+  const parent = sb && getSite(parentId(t.siteId));
+  const open = sb && parent ? joinLink(sb, parent, page) : `https://${site.domain}${page}`;
   const where = `${site.domain}${page === "/" ? "" : page}${site.sandboxOf ? ` (sandbox ${t.siteId.split("--sb-")[1]})` : ""}`;
   const body = `${t.error ? `⚠ Failed on ${where}` : `✓ ${where}`}\n\n${/^(Scheduled run|From Agent Keyboard): /.test(t.ask) ? "" : "You: "}${t.ask.trim()}\n\n${t.error ? `Error: ${t.error}` : (t.reply ?? "").trim() || "(no reply)"}`;
-  const tail = `${t.shipped ? `\n\nShipped: ${t.shipped.subject}${t.shipped.url ? `\n${t.shipped.url}` : ""}` : ""}\n\nOpen: https://${site.domain}${page}\nReply to this message to answer.`;
+  const tail = `${t.shipped ? `\n\nShipped: ${t.shipped.subject}${t.shipped.url ? `\n${t.shipped.url}` : ""}` : ""}\n\nOpen: ${open}\nReply to this message to answer.`;
   const send = () => (lastSent.get(`${parentId(t.siteId)}\n${sender.toLowerCase()}`) ?? 0) <= ended && void notify(t.siteId, sender, fit(body, tail), page);
   if (t.watching) setTimeout(send, WAIT_MS).unref();
   else send();

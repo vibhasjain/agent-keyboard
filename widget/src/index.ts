@@ -4,13 +4,13 @@
 // unless there is a persisted active job AND a stored session to re-attach with.
 
 import { consumeHandoff, consumeInviteToken, getPendingInvite, getToken, hasPendingHandoff, hasStoredSession, initAuth, redeemHandoff } from './auth'
-import { screenStream } from './api'
+import { api, screenStream } from './api'
 import { mountBar } from './bar'
 import { CONFIG, initConfig, resolveTheme, shouldMountHere } from './config'
 import { el, icon, on, show } from './dom'
 import { injectFonts } from './fonts'
 import { isGuestDemo, loadGuestDemo } from './guest-demo'
-import { bootRehydrate, discoverJobs, start } from './jobstore'
+import { bootRehydrate, discoverJobs, joinSandbox, start } from './jobstore'
 import { getState, patchUi, subscribe } from './state'
 import { STYLES } from './styles'
 import { initViewport } from './viewport'
@@ -249,6 +249,7 @@ function mount(): void {
     void discoverJobs()
   })
   if (exportReturn) void approveExport(exportReturn)
+  if (joinName) void joinFromLink(joinName)
 
   // Page-controlled visibility. hide() collapses the transcript FIRST: when
   // expanded, chat.ts holds a body scroll lock (position:fixed), and hiding
@@ -298,7 +299,7 @@ function mount(): void {
   // data-summon: invisible until summoned — except mid-invite, where hiding
   // or a move's approval (#ak_export), where hiding would bury the form the link just opened. With
   // data-summon="signed-out", signed-in owners (or a handoff mid-sign-in) see it.
-  if (CONFIG.summon && !getPendingInvite() && !exportReturn && !(CONFIG.summonSignedOut && signedIn)) host.style.display = 'none'
+  if (CONFIG.summon && !getPendingInvite() && !exportReturn && !joinName && !(CONFIG.summonSignedOut && signedIn)) host.style.display = 'none'
 
   // ` / ~ summons and dismisses the whole widget. It's a typable character —
   // never hijack it while any field is focused, in the widget or on the host
@@ -344,6 +345,21 @@ function mount(): void {
 // #ak_export=<return URL>. Signed in, approving is one tap; signed out, the bar asks for its sign-in
 // first. If the dry run or the approval fails, the server's password page takes over.
 let exportReturn = ''
+// A sandbox link from outside the bar (Telegram) lands on live as #ak_join=<name>: once signed in
+// here, hand off into that sandbox's same page, like tapping it in the settings menu.
+let joinName = ''
+async function joinFromLink(name: string): Promise<void> {
+  if (!(await getToken())) {
+    patchUi({ mode: 'expanded' }) // the transcript's login form
+    await new Promise<void>((ok) => {
+      const off = subscribe(() => getState().auth === 'authed' && (off(), ok()))
+    })
+  }
+  const list = () => api.listSandboxes(CONFIG.site) // one retry: a first call to a waking server can fail
+  const sb = (await list().catch(list).catch(() => null))?.sandboxes.find((s) => s.name === name)
+  if (sb) await joinSandbox(new URL(location.pathname + location.search, sb.url).href)
+  else patchUi({ mode: 'expanded' }) // archived or gone: stay on live
+}
 /** The dry run as a card at the end of the open transcript: its opt-ins as checkboxes, then
  *  Approve or Cancel. Resolves to the ticked opt-in keys, or null on Cancel. */
 function exportCard(p: { summary: string; opts: { key: string; ask: string }[] }): Promise<string[] | null> {
@@ -416,6 +432,11 @@ async function approveExport(ret: string): Promise<void> {
   if (!shouldMountHere(script)) return
   consumeInviteToken() // stash + strip any invite/recovery token from the URL hash
   consumeHandoff() // …or a sandbox sign-in handoff
+  const jn = location.hash.match(/^#ak_join=([\w-]+)$/) // …or a sandbox link from Telegram
+  if (jn) {
+    joinName = jn[1]!
+    history.replaceState(null, '', location.pathname + location.search)
+  }
   const ex = location.hash.match(/^#ak_export=([^&]+)/) // …or a move's approval
   if (ex) {
     exportReturn = decodeURIComponent(ex[1]!)

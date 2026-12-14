@@ -188,7 +188,7 @@ export async function pruneSandboxes(
       }
     } else if (warned <= used && now - used >= (IDLE_DAYS - WARN_DAYS) * DAY_MS) {
       await warn(sb).catch(() => {});
-      void notify(sb.id, sb.createdBy, `Your sandbox ${sb.id.split(SEP)[1]} has been idle for ${IDLE_DAYS - WARN_DAYS} days and will be archived in ${WARN_DAYS} (branch deleted, notes kept on live).\n\nOpen: ${sb.url}\nReply to this message to keep it.`);
+      void notify(sb.id, sb.createdBy, `Your sandbox ${sb.id.split(SEP)[1]} has been idle for ${IDLE_DAYS - WARN_DAYS} days and will be archived in ${WARN_DAYS} (branch deleted, notes kept on live).\n\nOpen: ${joinLink(sb, parent)}\nReply to this message to keep it.`);
       sb.warnedAt = new Date(now).toISOString();
       await save();
     }
@@ -368,6 +368,8 @@ export function setPageOrigin(siteId: string, origin: string): void {
 const LIVE_URL = process.env.AK_LIVE_URL?.replace(/\/+$/, "") || undefined;
 /** Where the live site is served (the menu's "Back to live", the post-publish redirect, MCP sign-in return). */
 export const liveOrigin = (sb: Sandbox | undefined, parent: Site) => LIVE_URL ?? sb?.live ?? origins[parent.id] ?? `https://${parent.domain}`;
+/** A link (e.g. in Telegram) to a sandbox's `page` via live, whose signed-in bar hands you off there (#ak_join, widget index.ts). */
+export const joinLink = (sb: Sandbox, parent: Site, page = "/") => `${liveOrigin(sb, parent)}${page}#ak_join=${sb.id.split(SEP)[1]}`;
 
 /** The live site's bodies at `paths` ("/" first), to notice when a new deploy is serving. null if one can't be fetched (a 404 counts as read). */
 async function liveBody(origin: string, paths: string[]): Promise<string | null> {
