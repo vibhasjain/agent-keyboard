@@ -688,7 +688,7 @@ app.post("/sites/:siteId/sandboxes", authed, async (req, res) => {
     res.status(400).json({ error: site.sandboxOf ? "already in a sandbox" : "sandboxes are not enabled for this site (SITES sandbox)" });
     return;
   }
-  const body = (req.body ?? {}) as { name?: unknown; task?: unknown; page?: unknown; sender?: unknown };
+  const body = (req.body ?? {}) as { name?: unknown; task?: unknown; page?: unknown; sender?: unknown; notifyAdmins?: unknown };
   const user = authedUser(req);
   const internal = user?.id === "internal";
   const sender = internal ? (typeof body.sender === "string" ? body.sender : undefined) : user?.email;
@@ -700,6 +700,7 @@ app.post("/sites/:siteId/sandboxes", authed, async (req, res) => {
       forkFrom: sessionFileExists(checkoutPath(site.id), parentSession) ? parentSession : undefined,
       createdBy: sender,
       live: pageOrigin(site.id),
+      notifyAdmins: internal && body.notifyAdmins === true,
     });
     const ready = await waitForPreview(sb.url);
     const task = typeof body.task === "string" ? body.task.trim() : "";

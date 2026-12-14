@@ -12,6 +12,7 @@ import type { Site } from "./config.js";
 import { NOTES_BASE, mergeNotes } from "./notes.js";
 import { emit } from "./events.js";
 import { notify } from "./telegram.js";
+import { needsReview, siteMembers } from "./auth.js";
 
 export interface Sandbox {
   id: string; // `<parent>--sb-<slug>`
@@ -21,6 +22,7 @@ export interface Sandbox {
   live?: string; // the live site's origin, from the page the sandbox was asked for (on a hosted Sprite it isn't https://<domain>)
   forkFrom?: string;
   createdBy?: string;
+  notifyAdmins?: boolean; // made by an unattended run (feedback triage): its publish pings every member who doesn't need review
   createdAt: string;
   publishedAt?: string;
   pr?: string; // the merged PR's URL
@@ -108,8 +110,14 @@ async function retire(sb: Sandbox, parent: Site, mark: Partial<Sandbox>, by: str
     ...(mark.pr ? { pr: mark.pr } : {}),
     ...(commit ? { commit } : {}),
   }).catch(() => {});
-  if (mark.publishedAt)
-    void notify(parent.id, sb.createdBy, `✓ Your sandbox ${slug} is live on ${parent.domain}${by !== sb.createdBy ? ` (published by ${by})` : ""}.${mark.pr ? `\n${mark.pr}` : ""}\n\nOpen: https://${parent.domain}/\nReply to this message to continue on the live site.`);
+  if (mark.publishedAt) {
+    const msg = `${by !== sb.createdBy ? ` (published by ${by})` : ""}.${mark.pr ? `\n${mark.pr}` : ""}\n\nOpen: https://${parent.domain}/\nReply to this message to continue on the live site.`;
+    void notify(parent.id, sb.createdBy, `✓ Your sandbox ${slug} is live on ${parent.domain}${msg}`);
+    if (sb.notifyAdmins)
+      void siteMembers(parent.id).then(async (ms) => {
+        for (const m of ms) if (m !== sb.createdBy?.toLowerCase() && !(await needsReview(m))) void notify(parent.id, m, `✓ Auto-fix ${slug} is live on ${parent.domain}${msg}`);
+      });
+  }
   return conflicts;
 }
 
@@ -203,7 +211,7 @@ export function previewUrl(site: Site, branch: string): string {
 export async function createSandbox(
   parent: Site,
   name: string,
-  opts: { forkFrom?: string; createdBy?: string; branch?: string; live?: string },
+  opts: { forkFrom?: string; createdBy?: string; branch?: string; live?: string; notifyAdmins?: boolean },
 ): Promise<Sandbox> {
   const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30).replace(/-+$/, "") || "sandbox";
   let slug = base;
@@ -217,6 +225,7 @@ export async function createSandbox(
     url: previewUrl(parent, branch),
     ...(opts.forkFrom ? { forkFrom: opts.forkFrom } : {}),
     ...(opts.createdBy ? { createdBy: opts.createdBy } : {}),
+    ...(opts.notifyAdmins ? { notifyAdmins: true } : {}),
     ...(opts.live ? { live: opts.live } : {}),
     createdAt: new Date().toISOString(),
   };
