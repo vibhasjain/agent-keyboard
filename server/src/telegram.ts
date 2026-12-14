@@ -214,11 +214,17 @@ export function notifyTurn(t: {
 }): void {
   const site = getSite(t.siteId);
   if (!telegramMode || !isEmail(t.sender) || !site) return;
+  // A scheduled run has no person behind it: tell every member who has Telegram on for this site.
+  if (t.sender === "cron@internal") {
+    const ask = `Scheduled run: ${t.ask.trim().slice(0, 200)}${t.ask.trim().length > 200 ? "…" : ""}`;
+    void siteMembers(parentId(t.siteId)).then((ms) => ms.forEach((m) => notifyTurn({ ...t, sender: m, ask, watching: false })));
+    return;
+  }
   const sender = t.sender;
   const page = t.page.startsWith("/") ? t.page : "/";
   const ended = Date.now();
   const where = `${site.domain}${page === "/" ? "" : page}${site.sandboxOf ? ` (sandbox ${t.siteId.split("--sb-")[1]})` : ""}`;
-  const body = `${t.error ? `⚠ Failed on ${where}` : `✓ ${where}`}\n\nYou: ${t.ask.trim()}\n\n${t.error ? `Error: ${t.error}` : (t.reply ?? "").trim() || "(no reply)"}`;
+  const body = `${t.error ? `⚠ Failed on ${where}` : `✓ ${where}`}\n\n${t.ask.startsWith("Scheduled run: ") ? "" : "You: "}${t.ask.trim()}\n\n${t.error ? `Error: ${t.error}` : (t.reply ?? "").trim() || "(no reply)"}`;
   const tail = `${t.shipped ? `\n\nShipped: ${t.shipped.subject}${t.shipped.url ? `\n${t.shipped.url}` : ""}` : ""}\n\nOpen: https://${site.domain}${page}\nReply to this message to answer.`;
   const send = () => (lastSent.get(`${parentId(t.siteId)}\n${sender.toLowerCase()}`) ?? 0) <= ended && void notify(t.siteId, sender, fit(body, tail), page);
   if (t.watching) setTimeout(send, WAIT_MS).unref();
