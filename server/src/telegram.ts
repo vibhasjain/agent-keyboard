@@ -213,10 +213,12 @@ export function notifyTurn(t: {
   watching: boolean;
 }): void {
   const site = getSite(t.siteId);
-  if (!telegramMode || !isEmail(t.sender) || !site) return;
-  // A scheduled run has no person behind it: tell every member who has Telegram on for this site.
-  if (t.sender === "cron@internal") {
-    const ask = `Scheduled run: ${t.ask.trim().slice(0, 200)}${t.ask.trim().length > 200 ? "…" : ""}`;
+  if (!telegramMode || !site) return;
+  // No person behind it (a cron run, a message from Agent Keyboard itself): tell every member with Telegram on for this
+  // site, but only when it needs them: it failed, shipped, or its reply asks them to pick (an options block).
+  if (t.sender === "cron@internal" || !isEmail(t.sender)) {
+    if (!t.error && !t.shipped && !/^```options\b/m.test(t.reply ?? "")) return;
+    const ask = `${t.sender === "cron@internal" ? "Scheduled run" : "From Agent Keyboard"}: ${t.ask.trim().slice(0, 200)}${t.ask.trim().length > 200 ? "…" : ""}`;
     void siteMembers(parentId(t.siteId)).then((ms) => ms.forEach((m) => notifyTurn({ ...t, sender: m, ask, watching: false })));
     return;
   }
@@ -224,7 +226,7 @@ export function notifyTurn(t: {
   const page = t.page.startsWith("/") ? t.page : "/";
   const ended = Date.now();
   const where = `${site.domain}${page === "/" ? "" : page}${site.sandboxOf ? ` (sandbox ${t.siteId.split("--sb-")[1]})` : ""}`;
-  const body = `${t.error ? `⚠ Failed on ${where}` : `✓ ${where}`}\n\n${t.ask.startsWith("Scheduled run: ") ? "" : "You: "}${t.ask.trim()}\n\n${t.error ? `Error: ${t.error}` : (t.reply ?? "").trim() || "(no reply)"}`;
+  const body = `${t.error ? `⚠ Failed on ${where}` : `✓ ${where}`}\n\n${/^(Scheduled run|From Agent Keyboard): /.test(t.ask) ? "" : "You: "}${t.ask.trim()}\n\n${t.error ? `Error: ${t.error}` : (t.reply ?? "").trim() || "(no reply)"}`;
   const tail = `${t.shipped ? `\n\nShipped: ${t.shipped.subject}${t.shipped.url ? `\n${t.shipped.url}` : ""}` : ""}\n\nOpen: https://${site.domain}${page}\nReply to this message to answer.`;
   const send = () => (lastSent.get(`${parentId(t.siteId)}\n${sender.toLowerCase()}`) ?? 0) <= ended && void notify(t.siteId, sender, fit(body, tail), page);
   if (t.watching) setTimeout(send, WAIT_MS).unref();
