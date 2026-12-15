@@ -579,7 +579,7 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
     }
     const list = el('div', 'ak-sb-list')
     show(list, false)
-    const toggle = menuItem('bell', 'Telegram: on', 'You get a Telegram message when your requests on this site finish.')
+    const toggle = menuItem('bell', 'Telegram: on' + (t.bot ? ' · @' + t.bot : ''), 'You get a Telegram message when your requests on this site finish.')
     toggle.setAttribute('aria-expanded', 'false')
     on(toggle, 'click', () => {
       const open = toggle.getAttribute('aria-expanded') != 'true'
@@ -589,8 +589,13 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
     const off = menuItem('x', 'Turn off for this site')
     on(off, 'click', () => void setTelegram(false))
     const unlink = menuItem('logout', 'Disconnect Telegram', 'Stop every message and unlink your Telegram.')
-    on(unlink, 'click', () => void api.telegram(CONFIG.site, 'DELETE').catch(() => null).then(fillTelegram))
-    list.append(off, unlink)
+    on(unlink, 'click', () => {
+      // Spec 42: their own bot; the first tap only arms it
+      if (t.bot && !unlink.dataset.armed) return void (unlink.dataset.armed = '1', renderMenuItem(unlink, 'logout', 'Tap again to disconnect'))
+      void api.telegram(CONFIG.site, 'DELETE').catch(() => null).then(fillTelegram)
+    })
+    if (t.bot) list.append(unlink)
+    else list.append(off, unlink)
     telegramBox.replaceChildren(toggle, list)
   }
   const setTelegram = (enable: boolean) => api.telegram(CONFIG.site, 'POST', { on: enable }).catch(() => null).then(fillTelegram)

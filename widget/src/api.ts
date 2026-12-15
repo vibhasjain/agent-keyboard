@@ -284,7 +284,7 @@ export const api = {
     jsonFetch(`/sites/${encodeURIComponent(siteId)}/secrets/${out ? 'out/' : ''}${name}`, { method }),
 
   /** Spec 41: Telegram notifications for the signed-in user on this site. */
-  telegram: (siteId: string, method = 'GET', body?: { on: boolean }): Promise<{ available: boolean; linked: boolean; on: boolean }> =>
+  telegram: (siteId: string, method = 'GET', body?: { on: boolean }): Promise<{ available: boolean; linked: boolean; on: boolean; bot?: string }> =>
     jsonFetch(`/sites/${encodeURIComponent(siteId)}/telegram`, { method, ...(body ? { body: JSON.stringify(body) } : {}) }),
   telegramLink: (siteId: string): Promise<{ url: string }> =>
     jsonFetch(`/sites/${encodeURIComponent(siteId)}/telegram/link`, { method: 'POST' }),

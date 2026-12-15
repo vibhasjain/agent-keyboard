@@ -432,7 +432,7 @@ export async function startJob(opts: {
   // Ask for a wake when a job is submitted, while the sender's request still holds a hosted Sprite up: once the last
   // viewer leaves it freezes within seconds. Not at admission: a job queued behind a session's 45 s idle tail was
   // admitted after the sender's request closed, and its "wake now" froze in flight (lingxiao.io, 2026-12-01).
-  wakeForJob();
+  void wakeForJob();
   schedule();
   return job;
 }
@@ -481,7 +481,7 @@ export async function* tail(job: Job, signal?: AbortSignal): AsyncGenerator<Fram
     }
   } finally {
     job.subscribers.delete(q);
-    if (!job.subscribers.size && !job.idle && !TERMINAL.has(job.status)) wakeForJob(); // the last viewer left mid-turn
+    if (!job.subscribers.size && !job.idle && !TERMINAL.has(job.status)) void wakeForJob(); // the last viewer left mid-turn
   }
 }
 
@@ -498,7 +498,7 @@ export function appendToJob(jobId: string, text: string, turn?: { ask: string; s
   if (ok) {
     job.updatedAt = job.turnStart = Date.now();
     job.idle = false;
-    wakeForJob(); // a follow-up turn too (see admission)
+    void wakeForJob(); // a follow-up turn too (see admission)
     if (turn) Object.assign(job, { ask: turn.ask, sender: turn.sender ?? "" }), telegramTouch(job.siteId, turn.sender);
   }
   return ok;

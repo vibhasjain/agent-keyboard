@@ -5,9 +5,13 @@
 // Two ways to send: this server's own bot (TELEGRAM_BOT_TOKEN, self-hosted; links in telegram.json), or on a hosted
 // Sprite (AK_FEEDBACK_KEY) the control plane's master bot (/cloud/telegram/*, /cloud/notify), which keeps the token,
 // the links and the per-site switches, and forwards replies to POST /sites/:id/telegram/inbound. Neither: hidden.
+// Spec 42, on a Sprite: a member's Connect makes them a bot of their own through the master bot (Telegram's managed
+// bots). The control plane keeps its token in a Sprites connector only this Sprite may use, points its webhook at our
+// POST /telegram/managed, and hands us { api: the connector's gateway URL, bot, owner, secret } (telegramSetBot). From
+// then on that member's messages go straight between Telegram and this Sprite; the master bot's relay is only for the rest.
 // Sends are best-effort and never hold up a turn.
 
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { readDataFile, writeDataFile } from "./checkouts.js";
 import { siteMembers } from "./auth.js";
 import { getSandbox, joinLink, parentId } from "./sandboxes.js";
@@ -31,12 +35,14 @@ export interface Status {
   available: boolean;
   linked: boolean;
   on: boolean;
+  bot?: string; // spec 42: their own bot's username
 }
 
 // ─── transports ───────────────────────────────────────────────────────────
 
-async function bot<T = unknown>(method: string, body: Record<string, unknown>): Promise<T> {
-  const r = await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, {
+/** A Bot API call: our own bot, or `base` (a member's bot, through its Sprites connector, which adds the token). */
+async function bot<T = unknown>(method: string, body: Record<string, unknown>, base = `https://api.telegram.org/bot${TOKEN}`): Promise<T> {
+  const r = await fetch(`${base}/${method}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -66,7 +72,15 @@ interface Target {
   site: string; // may be a sandbox
   page: string;
 }
+interface Bot {
+  api: string; // the connector's gateway URL
+  bot: string; // its username
+  owner: number; // the member's Telegram id (= their private chat with it)
+  secret: string; // its webhook's secret_token
+  paused?: boolean; // /stop in the bot, or turned off in the menu
+}
 interface State {
+  bots?: Record<string, Bot>; // spec 42: lowercased email → their own bot for this site
   links: Record<string, { chat: number; sites: string[] }>; // lowercased email → their chat and the live sites that are on
   msgs: Record<string, Target>; // "<chat>:<message_id>" of a notification → where a reply to it goes
   last: Record<string, Target>; // chat → the last notification's target (plain messages go there)
@@ -103,6 +117,8 @@ if (TOKEN && process.env.AK_PUBLIC_URL) ensureBot("").catch((e) => console.error
 // ─── the settings menu ────────────────────────────────────────────────────
 
 export async function telegramStatus(siteId: string, email: string, auth?: string): Promise<Status> {
+  const b = (await load()).bots?.[email.toLowerCase()];
+  if (b) return { available: true, linked: true, on: !b.paused, bot: b.bot };
   if (telegramMode === "cloud") return { available: true, ...(await cloud<{ linked: boolean; on: boolean }>("/cloud/telegram/status", {}, auth)) };
   if (!telegramMode) return { available: false, linked: false, on: false };
   const l = (await load()).links[email.toLowerCase()];
@@ -111,7 +127,7 @@ export async function telegramStatus(siteId: string, email: string, auth?: strin
 
 /** A single-use deep link that connects the tapper's Telegram to `email` and turns this site on. */
 export async function telegramLink(siteId: string, email: string, auth: string | undefined, origin: string): Promise<{ url: string }> {
-  if (telegramMode === "cloud") return cloud("/cloud/telegram/link", {}, auth);
+  if (telegramMode === "cloud") return cloud("/cloud/telegram/link", { managed: true }, auth); // spec 42: their own bot
   const name = await ensureBot(origin);
   const now = Date.now();
   for (const [c, v] of codes) if (v.exp < now) codes.delete(c);
@@ -121,6 +137,8 @@ export async function telegramLink(siteId: string, email: string, auth: string |
 }
 
 export async function telegramSet(siteId: string, email: string, on: boolean, auth?: string): Promise<Status> {
+  const b = (await load()).bots?.[email.toLowerCase()];
+  if (b) return (b.paused = !on), await save(), telegramStatus(siteId, email);
   if (telegramMode === "cloud") return { available: true, ...(await cloud<{ linked: boolean; on: boolean }>("/cloud/telegram/sites", { on }, auth)) };
   const l = (await load()).links[email.toLowerCase()];
   if (l) {
@@ -132,8 +150,18 @@ export async function telegramSet(siteId: string, email: string, on: boolean, au
 }
 
 export async function telegramDisconnect(email: string, auth?: string): Promise<void> {
-  if (telegramMode === "cloud") return void (await cloud("/cloud/telegram/unlink", {}, auth));
   const s = await load();
+  const b = s.bots?.[email.toLowerCase()];
+  if (b) {
+    // The webhook goes while the connector still works; then the control plane removes the connector (it keeps the
+    // bot's id, so a reconnect reuses the bot).
+    await bot("sendMessage", { chat_id: b.owner, text: "Disconnected from Agent Keyboard. Connect again from the bar's settings menu." }, b.api).catch(() => {});
+    await bot("deleteWebhook", {}, b.api).catch((e) => console.error(`[telegram] deleteWebhook: ${(e as Error).message}`));
+    delete s.bots![email.toLowerCase()];
+    await save();
+    return void (await cloud("/cloud/telegram/unbot", {}, auth));
+  }
+  if (telegramMode === "cloud") return void (await cloud("/cloud/telegram/unlink", {}, auth));
   const l = s.links[email.toLowerCase()];
   if (!l) return;
   delete s.links[email.toLowerCase()];
@@ -163,12 +191,12 @@ export const tgHtml = (md: string) =>
     .join("");
 /** sendMessage as HTML, falling back to the plain text if Telegram can't parse it. A ```options block becomes tap buttons
  *  (each sends its line back, like the bar's). */
-const sendRich = (chat: number | string, text: string) => {
+const sendRich = (chat: number | string, text: string, base?: string) => {
   const opts: string[] = [];
   text = text.replace(/\n*```options[^\n]*\n([\s\S]*?)\n?```/g, (_, b: string) => (opts.push(...b.split("\n").map((l) => l.trim()).filter(Boolean)), ""));
-  const base = { chat_id: chat, link_preview_options: { is_disabled: true }, ...(opts.length && { reply_markup: { inline_keyboard: opts.slice(0, 20).map((o, i) => [{ text: o.slice(0, 200), callback_data: `o${i}` }]) } }) };
-  return bot<{ message_id: number }>("sendMessage", { ...base, text: tgHtml(text), parse_mode: "HTML" }).catch((e: Error) =>
-    /can't parse/i.test(e.message) ? bot<{ message_id: number }>("sendMessage", { ...base, text }) : Promise.reject(e), // not after a timeout: it may have sent
+  const body = { chat_id: chat, link_preview_options: { is_disabled: true }, ...(opts.length && { reply_markup: { inline_keyboard: opts.slice(0, 20).map((o, i) => [{ text: o.slice(0, 200), callback_data: `o${i}` }]) } }) };
+  return bot<{ message_id: number }>("sendMessage", { ...body, text: tgHtml(text), parse_mode: "HTML" }, base).catch((e: Error) =>
+    /can't parse/i.test(e.message) ? bot<{ message_id: number }>("sendMessage", { ...body, text }, base) : Promise.reject(e), // not after a timeout: it may have sent
   );
 };
 
@@ -180,13 +208,16 @@ export async function notify(siteId: string, email: string | undefined, text: st
   if (!telegramMode || !isEmail(email)) return;
   try {
     if (!(await member(siteId, email))) return;
-    const id = randomUUID(); // the same on a retry, so the control plane sends it once
-    if (telegramMode === "cloud") return void (await retry(() => cloud("/cloud/notify", { id, email, site: siteId, page, text, html: tgHtml(text) })));
     const s = await load();
-    const l = s.links[email.toLowerCase()];
-    if (!l?.sites.includes(parentId(siteId))) return;
-    const m = await retry(() => sendRich(l.chat, text));
-    s.msgs[`${l.chat}:${m.message_id}`] = s.last[l.chat] = { site: siteId, page };
+    const b = s.bots?.[email.toLowerCase()];
+    if (b?.paused) return;
+    const id = randomUUID(); // the same on a retry, so the control plane sends it once
+    // managed: true tells the control plane this Sprite can switch them to a bot of their own (it offers that once).
+    if (!b && telegramMode === "cloud") return void (await retry(() => cloud("/cloud/notify", { id, email, site: siteId, page, text, html: tgHtml(text), managed: true })));
+    const chat = b ? b.owner : s.links[email.toLowerCase()]?.chat;
+    if (!chat || (!b && !s.links[email.toLowerCase()]!.sites.includes(parentId(siteId)))) return;
+    const m = await retry(() => sendRich(chat, text, b?.api));
+    s.msgs[`${chat}:${m.message_id}`] = s.last[chat] = { site: siteId, page };
     const keys = Object.keys(s.msgs);
     for (const k of keys.slice(0, Math.max(0, keys.length - 500))) delete s.msgs[k];
     await save();
@@ -260,20 +291,44 @@ export async function telegramInbound(siteId: string, email: string, text: strin
 interface Message {
   message_id: number;
   chat: { id: number; type: string };
+  from?: { id: number };
   text?: string;
   reply_to_message?: { message_id: number };
   reply_markup?: { inline_keyboard?: { text: string }[][] };
 }
 interface Update {
   message?: Message;
-  callback_query?: { id: string; data?: string; message?: Message };
+  callback_query?: { id: string; data?: string; from?: { id: number }; message?: Message };
 }
 
-/** One update from our own bot's webhook (already checked against webhookSecret). */
-export async function telegramUpdate(u: Update): Promise<void> {
+/** Spec 42: the control plane hands over (or, with null, takes back) a member's own bot for this site. */
+export async function telegramSetBot(siteId: string, email: string, b: Omit<Bot, "paused"> | null): Promise<void> {
+  const s = await load();
+  const key = email.toLowerCase();
+  if (!b) delete s.bots?.[key];
+  else {
+    (s.bots ??= {})[key] = { api: b.api, bot: b.bot, owner: b.owner, secret: b.secret };
+    s.last[b.owner] ??= { site: parentId(siteId), page: "/" }; // a plain message before any notification goes to the home page
+  }
+  await save();
+}
+
+/** Spec 42: an update from a member's own bot, found by its webhook's secret_token; false if none matches. */
+export async function telegramManaged(secret: string, u: Update): Promise<boolean> {
+  const got = Buffer.from(secret);
+  const hit = Object.entries((await load()).bots ?? {}).find(([, b]) => b.secret.length === got.length && timingSafeEqual(Buffer.from(b.secret), got));
+  if (!hit) return false;
+  await telegramUpdate(u, { email: hit[0], bot: hit[1] });
+  return true;
+}
+
+/** One update from our own bot's webhook (already checked against webhookSecret), or from a member's own bot (`own`). */
+export async function telegramUpdate(u: Update, own?: { email: string; bot: Bot }): Promise<void> {
+  const call = (method: string, body: Record<string, unknown>) => bot(method, body, own?.bot.api);
   const cq = u.callback_query;
+  if (own && (cq?.from ?? u.message?.from)?.id !== own.bot.owner) return; // only its owner's words count
   const tap = cq?.message && /^o(\d+)$/.exec(cq.data ?? "");
-  if (cq) await bot("answerCallbackQuery", { callback_query_id: cq.id }).catch(() => {});
+  if (cq) await call("answerCallbackQuery", { callback_query_id: cq.id }).catch(() => {});
   // A tapped option button: its label, sent as a reply to the notification it's on.
   const m: Message | undefined = tap
     ? { ...cq.message!, text: cq.message!.reply_markup?.inline_keyboard?.[+tap[1]!]?.[0]?.text, reply_to_message: cq.message }
@@ -281,11 +336,16 @@ export async function telegramUpdate(u: Update): Promise<void> {
   if (!m || m.chat?.type !== "private") return;
   const chat = m.chat.id;
   const text = (m.text ?? "").trim();
-  const say = (t: string) => bot("sendMessage", { chat_id: chat, text: t, reply_parameters: { message_id: m.message_id } }).catch(() => {});
+  const say = (t: string) => call("sendMessage", { chat_id: chat, text: t, reply_parameters: { message_id: m.message_id } }).catch(() => {});
   const s = await load();
   const connect = "Open the Agent Keyboard bar on your site, then tap Connect Telegram in its settings menu.";
   const start = /^\/start(?:\s+(\S+))?$/.exec(text);
-  if (start) {
+  if (own) {
+    const home = getSite(s.last[chat]?.site ?? "")?.domain ?? "your site";
+    if (start) return void ((own.bot.paused = false), await save(), say(`Connected to ${home} as ${own.email}. You'll get a message here when your requests there finish. Reply to one to answer it, or send a message to start a new request. /stop pauses.`));
+    if (text === "/stop") return void ((own.bot.paused = true), await save(), say("Paused: no messages until you send /start."));
+    if (own.bot.paused) return void say("Paused. Send /start to turn me back on.");
+  } else if (start) {
     const c = codes.get(start[1] ?? "");
     codes.delete(start[1] ?? "");
     if (!c || c.exp < Date.now()) return void say(`That link has expired. ${connect}`);
@@ -297,21 +357,21 @@ export async function telegramUpdate(u: Update): Promise<void> {
     await save();
     return void say(`Connected to ${getSite(c.site)?.domain ?? c.site} as ${c.email}. You'll get a message here when your requests there finish. Reply to one to answer it, or send a message to start a new request. /stop disconnects.`);
   }
-  const email = Object.keys(s.links).find((e) => s.links[e]!.chat === chat);
+  const email = own?.email ?? Object.keys(s.links).find((e) => s.links[e]!.chat === chat);
   if (!email) return void say(`This chat isn't connected. ${connect}`);
   if (text === "/stop") return void (await telegramDisconnect(email));
   if (!text) return void say("Only text for now: photos and voice notes aren't sent yet.");
-  if (text.startsWith("/")) return void say("Send a message to start a request, or reply to a notification to answer it. /stop disconnects.");
+  if (text.startsWith("/")) return void say(`Send a message to start a request, or reply to a notification to answer it. /stop ${own ? "pauses" : "disconnects"}.`);
   const replied = m.reply_to_message ? s.msgs[`${chat}:${m.reply_to_message.message_id}`] : undefined;
   const to = replied ?? s.last[chat];
   if (!to) return void say("Nothing to answer yet. Reply to a notification once you get one.");
   const domain = `${getSite(to.site)?.domain ?? to.site}${to.page === "/" ? "" : to.page}`;
-  if (!s.links[email]!.sites.includes(parentId(to.site)))
+  if (!own && !s.links[email]!.sites.includes(parentId(to.site)))
     return void say(`Telegram is off for ${domain}, so nothing was sent. Turn it on from the bar's settings menu.`);
   const code = await telegramInbound(to.site, email, text, to.page).catch(() => 502);
   if (code !== 200)
     return void say(code === 403 ? `You're no longer a member of ${domain}.` : code === 410 ? "That sandbox is closed. Open the live site to continue." : `Couldn't send it (${code}). Try again in a minute.`);
-  if (tap) await Promise.all([bot("editMessageReplyMarkup", { chat_id: chat, message_id: m.message_id }).catch(() => {}), say(`→ ${text}`)]);
-  else if (replied) await bot("setMessageReaction", { chat_id: chat, message_id: m.message_id, reaction: [{ type: "emoji", emoji: "👀" }] }).catch(() => say("Sent."));
+  if (tap) await Promise.all([call("editMessageReplyMarkup", { chat_id: chat, message_id: m.message_id }).catch(() => {}), say(`→ ${text}`)]);
+  else if (replied) await call("setMessageReaction", { chat_id: chat, message_id: m.message_id, reaction: [{ type: "emoji", emoji: "👀" }] }).catch(() => say("Sent."));
   else await say(`→ ${domain}`);
 }
