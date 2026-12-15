@@ -42,7 +42,7 @@ import { stageUpload, stageFileUpload, resolveAttachments, purgeStaleUploads, ou
 import { readConversation } from "./conversation.js";
 import { addTeamNote, card, emailMention, emailReviewers, esc, handleOf, markClicked, noticeUrl, sendEmail } from "./team.js";
 import { NOTE_IMAGE_TYPES, deleteNote, listNotes, noteImagePath, noteMeta, noteTree, notesNote, readNote, saveNoteImage, validNoteImage, validNoteName, validOrder, writeNote, writeOrder } from "./notes.js";
-import { startJobsCron, wakeCheck } from "./cron.js";
+import { startJobsCron, wakeCheck, wakeForJob } from "./cron.js";
 import { mintRealtimeToken } from "./realtime.js";
 import { browserTasksRouter, closeAllBrowserTasks } from "./browser.js";
 import { ringRouter } from "./ring.js";
@@ -78,7 +78,7 @@ import {
 } from "./jobstore.js";
 import { openSse, startKeepalive, writeFrame } from "./sse.js";
 import { readEvents, setOnHookDisabled, setWebhook } from "./events.js";
-import { telegramDisconnect, telegramInbound, telegramLink, telegramSet, telegramStatus, telegramUpdate, webhookSecret } from "./telegram.js";
+import { telegramDisconnect, telegramInbound, telegramLink, telegramManaged, telegramSet, telegramSetBot, telegramStatus, telegramUpdate, webhookSecret } from "./telegram.js";
 import { startBrowserDetection, streamScreen, withBrowserStatus } from "./screen.js";
 
 const SERVER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -944,6 +944,25 @@ app.post("/sites/:siteId/telegram/inbound", authed, async (req, res) => {
   if (typeof email !== "string" || typeof text !== "string" || !text.trim() || text.length > 20_000) return void res.status(400).json({ error: "email and text required" });
   const code = await telegramInbound(req.params.siteId ?? "", email, text.trim(), typeof page === "string" && page.startsWith("/") ? page : "/");
   res.status(code).json(code === 200 ? { ok: true } : { error: `not sent (${code})` });
+});
+// Spec 42: the control plane hands over a member's own bot ({email, api, bot, owner, secret}; api null takes it back).
+app.post("/sites/:siteId/telegram/bot", authed, async (req, res) => {
+  if (authedUser(req)?.id !== "internal") return void res.status(403).json({ error: "internal only" });
+  const site = getSite(req.params.siteId ?? "");
+  const { email, api, bot, owner, secret } = (req.body ?? {}) as Record<string, unknown>;
+  if (!site || site.sandboxOf) return void res.status(404).json({ error: "unknown site" });
+  if (typeof email !== "string" || !email.includes("@")) return void res.status(400).json({ error: "email required" });
+  if (api !== null && !(typeof api === "string" && /^https:\/\/api\.sprites\.dev\/v1\/gateway\/custom_api\/[\w-]+$/.test(api) && typeof bot === "string" && Number.isSafeInteger(owner) && typeof secret === "string" && /^[\w-]{16,256}$/.test(secret)))
+    return void res.status(400).json({ error: "api (a Sprites gateway URL, or null), bot, owner and secret required" });
+  await telegramSetBot(site.id, email, api === null ? null : { api: api as string, bot: bot as string, owner: owner as number, secret: secret as string });
+  res.json({ ok: true });
+});
+// Spec 42: a member's own bot's webhook, found by its secret_token. Answered only once the update is handled and, if it
+// started a turn, the wake is asked for: a hosted Sprite freezes as soon as no request is open.
+app.post("/telegram/managed", async (req, res) => {
+  const ok = await telegramManaged(req.header("x-telegram-bot-api-secret-token") ?? "", req.body ?? {}).catch((e) => (console.error(`[telegram] managed update failed: ${(e as Error).message}`), true));
+  if (ok) await wakeForJob();
+  res.sendStatus(ok ? 200 : 401);
 });
 // Our own bot's webhook (TELEGRAM_BOT_TOKEN): Telegram signs it with the secret_token we set.
 app.post("/telegram/webhook", (req, res) => {
