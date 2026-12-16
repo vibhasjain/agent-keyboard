@@ -343,6 +343,8 @@ button::-moz-focus-inner{ border:0; }
 }
 .ak-chip.error{ border-color:var(--ak-err); cursor:pointer; }
 .ak-chip.done{ border-color:rgba(109,211,150,.6); }
+.ak-chip:has(.ak-chip-img){ cursor:zoom-in; }
+.ak-chip.error{ cursor:pointer; }
 .ak-chip-img{ width:100%; height:100%; object-fit:cover; display:block; }
 .ak-chip-file{
   position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;

@@ -3,6 +3,7 @@
 // thumbnail. The paperclip path accepts arbitrary files and stages them raw.
 
 import { api } from './api'
+import { openLightbox } from './chat'
 import { CONFIG } from './config'
 import { el, icon, on } from './dom'
 
@@ -153,8 +154,9 @@ export function makePhotos(onChange: () => void): Photos {
     chip.title = a.displayName
     chip.replaceChildren()
 
+    let thumb: HTMLImageElement | null = null
     if (a.kind === 'photo' && a.objectUrl) {
-      const thumb = el('img', 'ak-chip-img')
+      thumb = el('img', 'ak-chip-img')
       thumb.src = a.objectUrl
       thumb.alt = ''
       chip.appendChild(thumb)
@@ -192,6 +194,7 @@ export function makePhotos(onChange: () => void): Photos {
 
     on(chip, 'click', () => {
       if (a.status === 'error') void upload(a)
+      else if (thumb) openLightbox(thumb) // tap a photo to view it full-screen before sending
     })
   }
 

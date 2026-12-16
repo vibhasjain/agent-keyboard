@@ -123,10 +123,12 @@ export function stepLightbox(d: number): void {
   lbZoom(1, 0, 0)
 }
 
-function openLightbox(thumb: HTMLImageElement): void {
+/** A transcript thumb steps through every transcript image; any other image (a composer chip) opens alone. */
+export function openLightbox(thumb: HTMLImageElement): void {
   if (!lbHost) return
   lbList = [...lbHost.querySelectorAll<HTMLImageElement>('.ak-t-thumbs img')]
-  lbIdx = Math.max(0, lbList.indexOf(thumb))
+  lbIdx = lbList.indexOf(thumb)
+  if (lbIdx < 0) [lbList, lbIdx] = [[thumb], 0]
   if (!lbEl) {
     lbEl = el('div', 'ak-lightbox')
     lbImg = el('img')
