@@ -14,7 +14,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { readDataFile, writeDataFile } from "./checkouts.js";
 import { siteMembers } from "./auth.js";
-import { getSandbox, joinLink, parentId } from "./sandboxes.js";
+import { getSandbox, joinLink, liveOrigin, parentId } from "./sandboxes.js";
 import { getSite } from "./sites.js";
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN ?? "";
@@ -226,6 +226,11 @@ export async function notify(siteId: string, email: string | undefined, text: st
   }
 }
 
+/** The host members know a site by: a hosted Sprite's custom domain (AK_LIVE_URL), not its own sprites.app address. */
+const host = (id: string) => {
+  const s = getSite(id);
+  return !s ? id : s.sandboxOf ? s.domain : new URL(liveOrigin(undefined, s)).host;
+};
 const lastSent = new Map<string, number>(); // "<live site>\n<email>" → when they last sent a message there
 /** The sender just sent a message on this site (a watched turn's notice is skipped if they answer in time). */
 export function telegramTouch(siteId: string, email?: string): void {
@@ -258,8 +263,8 @@ export function notifyTurn(t: {
   const ended = Date.now();
   const sb = site.sandboxOf ? getSandbox(t.siteId) : undefined;
   const parent = sb && getSite(parentId(t.siteId));
-  const open = sb && parent ? joinLink(sb, parent, page) : `https://${site.domain}${page}`;
-  const where = `${site.domain}${page === "/" ? "" : page}${site.sandboxOf ? ` (sandbox ${t.siteId.split("--sb-")[1]})` : ""}`;
+  const open = sb && parent ? joinLink(sb, parent, page) : `https://${host(t.siteId)}${page}`;
+  const where = `${host(t.siteId)}${page === "/" ? "" : page}${site.sandboxOf ? ` (sandbox ${t.siteId.split("--sb-")[1]})` : ""}`;
   const body = `${t.error ? `⚠ Failed on ${where}` : `✓ ${where}`}\n\n${/^(Scheduled run|From Agent Keyboard): /.test(t.ask) ? "" : "You: "}${t.ask.trim()}\n\n${t.error ? `Error: ${t.error}` : (t.reply ?? "").trim() || "(no reply)"}`;
   const tail = `${t.shipped ? `\n\nShipped: ${t.shipped.subject}${t.shipped.url ? `\n${t.shipped.url}` : ""}` : ""}\n\nOpen: ${open}\nReply to this message to answer.`;
   const send = () => (lastSent.get(`${parentId(t.siteId)}\n${sender.toLowerCase()}`) ?? 0) <= ended && void notify(t.siteId, sender, fit(body, tail), page);
@@ -341,7 +346,7 @@ export async function telegramUpdate(u: Update, own?: { email: string; bot: Bot 
   const connect = "Open the Agent Keyboard bar on your site, then tap Connect Telegram in its settings menu.";
   const start = /^\/start(?:\s+(\S+))?$/.exec(text);
   if (own) {
-    const home = getSite(s.last[chat]?.site ?? "")?.domain ?? "your site";
+    const home = (s.last[chat] ? host(s.last[chat]!.site) : "your site");
     if (start) return void ((own.bot.paused = false), await save(), say(`Connected to ${home} as ${own.email}. You'll get a message here when your requests there finish. Reply to one to answer it, or send a message to start a new request. /stop pauses.`));
     if (text === "/stop") return void ((own.bot.paused = true), await save(), say("Paused: no messages until you send /start."));
     if (own.bot.paused) return void say("Paused. Send /start to turn me back on.");
@@ -355,7 +360,7 @@ export async function telegramUpdate(u: Update, own?: { email: string; bot: Bot 
     if (!l.sites.includes(c.site)) l.sites.push(c.site);
     s.last[chat] = { site: c.site, page: "/" }; // a plain message before any notification goes to its home page
     await save();
-    return void say(`Connected to ${getSite(c.site)?.domain ?? c.site} as ${c.email}. You'll get a message here when your requests there finish. Reply to one to answer it, or send a message to start a new request. /stop disconnects.`);
+    return void say(`Connected to ${host(c.site)} as ${c.email}. You'll get a message here when your requests there finish. Reply to one to answer it, or send a message to start a new request. /stop disconnects.`);
   }
   const email = own?.email ?? Object.keys(s.links).find((e) => s.links[e]!.chat === chat);
   if (!email) return void say(`This chat isn't connected. ${connect}`);
@@ -365,7 +370,7 @@ export async function telegramUpdate(u: Update, own?: { email: string; bot: Bot 
   const replied = m.reply_to_message ? s.msgs[`${chat}:${m.reply_to_message.message_id}`] : undefined;
   const to = replied ?? s.last[chat];
   if (!to) return void say("Nothing to answer yet. Reply to a notification once you get one.");
-  const domain = `${getSite(to.site)?.domain ?? to.site}${to.page === "/" ? "" : to.page}`;
+  const domain = `${host(to.site)}${to.page === "/" ? "" : to.page}`;
   if (!own && !s.links[email]!.sites.includes(parentId(to.site)))
     return void say(`Telegram is off for ${domain}, so nothing was sent. Turn it on from the bar's settings menu.`);
   const code = await telegramInbound(to.site, email, text, to.page).catch(() => 502);
