@@ -700,8 +700,8 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
   })
   // A click anywhere else in the overlay closes the menu.
   on(overlay, 'click', (e) => {
-    const t = e.target as Node
-    if (!busyAction && menuOpen && !menu.contains(t) && !settings.contains(t)) setMenu(false)
+    const path = e.composedPath() // not e.target: a menu item that re-renders its label has detached it by now
+    if (!busyAction && menuOpen && !path.includes(menu) && !path.includes(settings)) setMenu(false)
   })
   on(stopItem, 'click', async () => {
     if (busyAction || !isBusy()) return
