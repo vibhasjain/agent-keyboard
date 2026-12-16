@@ -952,8 +952,9 @@ app.post("/sites/:siteId/telegram/bot", authed, async (req, res) => {
   const { email, api, bot, owner, secret } = (req.body ?? {}) as Record<string, unknown>;
   if (!site || site.sandboxOf) return void res.status(404).json({ error: "unknown site" });
   if (typeof email !== "string" || !email.includes("@")) return void res.status(400).json({ error: "email required" });
-  // Sprites 2 (newer Fly accounts) reach connectors only at http://sprite.internal; older ones at https://api.sprites.dev.
-  if (api !== null && !(typeof api === "string" && /^(https:\/\/api\.sprites\.dev|http:\/\/sprite\.internal)\/v1\/gateway\/custom_api\/[\w-]+$/.test(api) && typeof bot === "string" && Number.isSafeInteger(owner) && typeof secret === "string" && /^[\w-]{16,256}$/.test(secret)))
+  // The control plane picks the gateway host per Fly account (cloud fly.mjs gateway()); only the shape is checked here. Internal
+  // calls come over loopback, so a caller could rewrite this Sprite's env anyway: a host allow-list added no safety.
+  if (api !== null && !(typeof api === "string" && /^https?:\/\/[\w.-]+(:\d+)?\/v1\/gateway\/custom_api\/[\w-]+$/.test(api) && typeof bot === "string" && Number.isSafeInteger(owner) && typeof secret === "string" && /^[\w-]{16,256}$/.test(secret)))
     return void res.status(400).json({ error: "api (a Sprites gateway URL, or null), bot, owner and secret required" });
   await telegramSetBot(site.id, email, api === null ? null : { api: api as string, bot: bot as string, owner: owner as number, secret: secret as string });
   res.json({ ok: true });
