@@ -2,16 +2,14 @@
 // Telegram" → t.me/<bot>?start=<code>), turns it on per site, and then gets one message per turn of theirs (done,
 // failed, shipped), when a sandbox they made is published, and for each mention emailed to them. Replying to one
 // (or a plain message, which goes to the page of the last one) is sent to that page as them, like typing in the bar.
-// Two ways to send: this server's own bot (TELEGRAM_BOT_TOKEN, self-hosted; links in telegram.json), or on a hosted
-// Sprite (AK_FEEDBACK_KEY) the control plane's master bot (/cloud/telegram/*, /cloud/notify), which keeps the token,
-// the links and the per-site switches, and forwards replies to POST /sites/:id/telegram/inbound. Neither: hidden.
-// Spec 42, on a Sprite: a member's Connect makes them a bot of their own through the master bot (Telegram's managed
-// bots). The control plane keeps its token in a Sprites connector only this Sprite may use, points its webhook at our
-// POST /telegram/managed, and hands us { api: the connector's gateway URL, bot, owner, secret } (telegramSetBot). From
-// then on that member's messages go straight between Telegram and this Sprite; the master bot's relay is only for the rest.
+// Two ways: this server's own bot (TELEGRAM_BOT_TOKEN, self-hosted; links in telegram.json), or on a hosted Sprite
+// (AK_FEEDBACK_KEY, spec 42) each member's own bot: Connect asks the control plane's master bot for a link, which makes
+// them a bot (Telegram's managed bots), keeps its token in a Sprites connector only this Sprite may use, points its
+// webhook at our POST /telegram/managed, and hands us { api: the connector's gateway URL, bot, owner, secret }
+// (telegramSetBot). Messages then go straight between Telegram and this Sprite. Neither: hidden.
 // Sends are best-effort and never hold up a turn.
 
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readDataFile, writeDataFile } from "./checkouts.js";
 import { siteMembers } from "./auth.js";
 import { getSandbox, joinLink, liveOrigin, parentId } from "./sandboxes.js";
@@ -116,10 +114,10 @@ if (TOKEN && process.env.AK_PUBLIC_URL) ensureBot("").catch((e) => console.error
 
 // ─── the settings menu ────────────────────────────────────────────────────
 
-export async function telegramStatus(siteId: string, email: string, auth?: string): Promise<Status> {
+export async function telegramStatus(siteId: string, email: string): Promise<Status> {
   const b = (await load()).bots?.[email.toLowerCase()];
   if (b) return { available: true, linked: true, on: !b.paused, bot: b.bot };
-  if (telegramMode === "cloud") return { available: true, ...(await cloud<{ linked: boolean; on: boolean }>("/cloud/telegram/status", {}, auth)) };
+  if (telegramMode === "cloud") return { available: true, linked: false, on: false }; // no bot of their own yet
   if (!telegramMode) return { available: false, linked: false, on: false };
   const l = (await load()).links[email.toLowerCase()];
   return { available: true, linked: !!l, on: !!l?.sites.includes(parentId(siteId)) };
@@ -136,10 +134,9 @@ export async function telegramLink(siteId: string, email: string, auth: string |
   return { url: `https://t.me/${name}?start=${code}` };
 }
 
-export async function telegramSet(siteId: string, email: string, on: boolean, auth?: string): Promise<Status> {
+export async function telegramSet(siteId: string, email: string, on: boolean): Promise<Status> {
   const b = (await load()).bots?.[email.toLowerCase()];
   if (b) return (b.paused = !on), await save(), telegramStatus(siteId, email);
-  if (telegramMode === "cloud") return { available: true, ...(await cloud<{ linked: boolean; on: boolean }>("/cloud/telegram/sites", { on }, auth)) };
   const l = (await load()).links[email.toLowerCase()];
   if (l) {
     const site = parentId(siteId);
@@ -161,7 +158,6 @@ export async function telegramDisconnect(email: string, auth?: string): Promise<
     await save();
     return void (await cloud("/cloud/telegram/unbot", {}, auth));
   }
-  if (telegramMode === "cloud") return void (await cloud("/cloud/telegram/unlink", {}, auth));
   const l = s.links[email.toLowerCase()];
   if (!l) return;
   delete s.links[email.toLowerCase()];
@@ -211,10 +207,7 @@ export async function notify(siteId: string, email: string | undefined, text: st
     const s = await load();
     const b = s.bots?.[email.toLowerCase()];
     if (b?.paused) return;
-    const id = randomUUID(); // the same on a retry, so the control plane sends it once
-    // managed: true tells the control plane this Sprite can switch them to a bot of their own (it offers that once).
-    if (!b && telegramMode === "cloud") return void (await retry(() => cloud("/cloud/notify", { id, email, site: siteId, page, text, html: tgHtml(text), managed: true })));
-    const chat = b ? b.owner : s.links[email.toLowerCase()]?.chat;
+    const chat = b ? b.owner : s.links[email.toLowerCase()]?.chat; // a Sprite has no links: only own bots
     if (!chat || (!b && !s.links[email.toLowerCase()]!.sites.includes(parentId(siteId)))) return;
     const m = await retry(() => sendRich(chat, text, b?.api));
     s.msgs[`${chat}:${m.message_id}`] = s.last[chat] = { site: siteId, page };

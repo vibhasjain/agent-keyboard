@@ -78,7 +78,7 @@ import {
 } from "./jobstore.js";
 import { openSse, startKeepalive, writeFrame } from "./sse.js";
 import { readEvents, setOnHookDisabled, setWebhook } from "./events.js";
-import { telegramDisconnect, telegramInbound, telegramLink, telegramManaged, telegramSet, telegramSetBot, telegramStatus, telegramUpdate, webhookSecret } from "./telegram.js";
+import { telegramDisconnect, telegramLink, telegramManaged, telegramSet, telegramSetBot, telegramStatus, telegramUpdate, webhookSecret } from "./telegram.js";
 import { startBrowserDetection, streamScreen, withBrowserStatus } from "./screen.js";
 
 const SERVER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -922,7 +922,7 @@ const telegramFail = (res: Response) => (e: Error & { status?: number }) =>
   void (console.error(`[telegram] ${e.message}`), res.status(e.status && e.status < 500 ? e.status : 502).json({ error: e.message }));
 app.get("/sites/:siteId/telegram", authed, (req, res) => {
   const u = telegramUser(req, res);
-  if (u) telegramStatus(u.site.id, u.email, u.auth).then((s) => res.json(s), telegramFail(res));
+  if (u) telegramStatus(u.site.id, u.email).then((s) => res.json(s), telegramFail(res));
 });
 app.post("/sites/:siteId/telegram/link", authed, (req, res) => {
   const u = telegramUser(req, res);
@@ -931,19 +931,11 @@ app.post("/sites/:siteId/telegram/link", authed, (req, res) => {
 });
 app.post("/sites/:siteId/telegram", authed, (req, res) => {
   const u = telegramUser(req, res);
-  if (u) telegramSet(u.site.id, u.email, (req.body as { on?: unknown })?.on === true, u.auth).then((s) => res.json(s), telegramFail(res));
+  if (u) telegramSet(u.site.id, u.email, (req.body as { on?: unknown })?.on === true).then((s) => res.json(s), telegramFail(res));
 });
 app.delete("/sites/:siteId/telegram", authed, (req, res) => {
   const u = telegramUser(req, res);
   if (u) telegramDisconnect(u.email, u.auth).then(() => res.json({ ok: true }), telegramFail(res));
-});
-// The control plane forwards a reply to the master bot here (internal secret); membership is checked again.
-app.post("/sites/:siteId/telegram/inbound", authed, async (req, res) => {
-  if (authedUser(req)?.id !== "internal") return void res.status(403).json({ error: "internal only" });
-  const { email, text, page } = (req.body ?? {}) as Record<string, unknown>;
-  if (typeof email !== "string" || typeof text !== "string" || !text.trim() || text.length > 20_000) return void res.status(400).json({ error: "email and text required" });
-  const code = await telegramInbound(req.params.siteId ?? "", email, text.trim(), typeof page === "string" && page.startsWith("/") ? page : "/");
-  res.status(code).json(code === 200 ? { ok: true } : { error: `not sent (${code})` });
 });
 // Spec 42: the control plane hands over a member's own bot ({email, api, bot, owner, secret}; api null takes it back).
 app.post("/sites/:siteId/telegram/bot", authed, async (req, res) => {
