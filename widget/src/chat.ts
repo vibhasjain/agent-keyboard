@@ -604,8 +604,12 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
     renderMenuItem(item, 'bell', 'Opening Telegram…', true)
     try {
       const { url } = await api.telegramLink(CONFIG.site)
-      if (tab) tab.location.href = url
-      else location.href = url
+      if (tab) {
+        // iOS hands t.me to the Telegram app and leaves this tab blank: close it when they come back to it
+        const doc = tab.document
+        doc.addEventListener('visibilitychange', () => doc.visibilityState === 'visible' && tab.close())
+        tab.location.href = url
+      } else location.href = url
     } catch {
       tab?.close()
       return renderMenuItem(item, 'bell', "Couldn't connect. Tap to retry")
