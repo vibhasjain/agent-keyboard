@@ -89,13 +89,16 @@ function snapBack(): void {
 globalThis.visualViewport?.addEventListener('resize', snapBack)
 globalThis.visualViewport?.addEventListener('scroll', snapBack)
 
-// -- lightbox (tap a thumb → full-screen; pinch/wheel/double-tap zooms; tap or Esc closes) -------------------
+// -- lightbox (tap a thumb → full-screen; pinch/wheel/double-tap zooms; swipe or ←/→ steps through every
+// image in the transcript, across turns; tap or Esc closes) -------------------
 let lbHost: ShadowRoot | null = null
 let lbEl: HTMLElement | null = null
 let lbImg: HTMLImageElement | null = null
 let lbS = 1
 let lbX = 0
 let lbY = 0
+let lbList: HTMLImageElement[] = []
+let lbIdx = 0
 function lbZoom(s: number, x: number, y: number): void {
   lbS = s
   lbX = x
@@ -111,8 +114,19 @@ export function closeLightbox(): void {
   if (lbEl) show(lbEl, false)
 }
 
-function openLightbox(src: string): void {
+/** Step to the previous (-1) or next (+1) transcript image; stops at either end. */
+export function stepLightbox(d: number): void {
+  const i = lbIdx + d
+  if (!isLightboxOpen() || i < 0 || i >= lbList.length) return
+  lbIdx = i
+  lbImg!.src = lbList[i].src
+  lbZoom(1, 0, 0)
+}
+
+function openLightbox(thumb: HTMLImageElement): void {
   if (!lbHost) return
+  lbList = [...lbHost.querySelectorAll<HTMLImageElement>('.ak-t-thumbs img')]
+  lbIdx = Math.max(0, lbList.indexOf(thumb))
   if (!lbEl) {
     lbEl = el('div', 'ak-lightbox')
     lbImg = el('img')
@@ -130,6 +144,7 @@ function openLightbox(src: string): void {
     const pts = new Map<number, { x: number; y: number }>()
     let g = { s: 1, x: 0, y: 0, d: 0, mx: 0, my: 0 } // gesture start
     let moved = false
+    let multi = false // a second finger joined: a pinch, never a swipe
     let lastTap = 0
     let tapTimer = 0
     const centre = () => ({ x: innerWidth / 2, y: innerHeight / 2 })
@@ -141,7 +156,8 @@ function openLightbox(src: string): void {
     lbEl.addEventListener('pointerdown', (e) => {
       lbEl!.setPointerCapture(e.pointerId)
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
-      if (pts.size === 1) moved = false
+      if (pts.size === 1) moved = multi = false
+      else multi = true
       snapshot()
     })
     lbEl.addEventListener('pointermove', (e) => {
@@ -155,11 +171,14 @@ function openLightbox(src: string): void {
         const s = Math.min(5, Math.max(1, (g.s * Math.hypot(a.x - b.x, a.y - b.y)) / g.d))
         lbZoom(s, m.x - c.x - (s / g.s) * (g.mx - c.x - g.x), m.y - c.y - (s / g.s) * (g.my - c.y - g.y))
       } else if (lbS > 1) lbZoom(lbS, g.x + m.x - g.mx, g.y + m.y - g.my)
+      else if (!multi && moved) lbImg!.style.transform = `translateX(${m.x - g.mx}px)` // swipe follows the finger
     })
     const up = (e: PointerEvent) => {
       if (!pts.delete(e.pointerId)) return
       if (pts.size) return snapshot()
+      const swipe = !multi && lbS === 1 && e.type === 'pointerup' ? e.clientX - g.mx : 0
       if (lbS <= 1.05) lbZoom(1, 0, 0)
+      if (Math.abs(swipe) > 50 && Math.abs(swipe) > Math.abs(e.clientY - g.my)) return stepLightbox(swipe < 0 ? 1 : -1)
       if (moved || e.type === 'pointercancel') return
       const now = Date.now()
       clearTimeout(tapTimer)
@@ -192,7 +211,7 @@ function openLightbox(src: string): void {
     )
     lbHost.appendChild(lbEl)
   }
-  lbImg!.src = src
+  lbImg!.src = thumb.src
   lbZoom(1, 0, 0)
   show(lbEl, true)
 }
@@ -205,7 +224,7 @@ function thumbRow(urls: string[]): HTMLElement {
     img.alt = ''
     on(img, 'click', (e) => {
       e.stopPropagation()
-      openLightbox(u)
+      openLightbox(img)
     })
     r.appendChild(img)
   }
@@ -991,7 +1010,9 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
   on(close, 'click', () => deps.collapse())
   // Escape peels one layer each press: menu → lightbox → transcript → corner.
   on(window, 'keydown', (e) => {
-    if ((e as KeyboardEvent).key !== 'Escape') return
+    const k = (e as KeyboardEvent).key
+    if (isLightboxOpen() && (k === 'ArrowLeft' || k === 'ArrowRight')) return stepLightbox(k === 'ArrowLeft' ? -1 : 1)
+    if (k !== 'Escape') return
     if (menuOpen) return setMenu(false) // Esc closes the settings menu first…
     if (isLightboxOpen()) return closeLightbox() // …then peels the lightbox…
     if (getState().ui.mode === 'expanded') deps.collapse() // …then the transcript itself.
