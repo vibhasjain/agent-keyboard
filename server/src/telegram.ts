@@ -2,6 +2,7 @@
 // Telegram" → t.me/<bot>?start=<code>), turns it on per site, and then gets one message per turn of theirs (done,
 // failed, shipped), when a sandbox they made is published, and for each mention emailed to them. Replying to one
 // (or a plain message, which goes to the page of the last one) is sent to that page as them, like typing in the bar.
+// Photos and files sent in come attached (staged like bar uploads); images a turn shows go out under its message.
 // Two ways: this server's own bot (TELEGRAM_BOT_TOKEN, self-hosted; links in telegram.json), or on a hosted Sprite
 // (AK_FEEDBACK_KEY, spec 42) each member's own bot: Connect asks the control plane's master bot for a link, which makes
 // them a bot (Telegram's managed bots), keeps its token in a Sprites connector only this Sprite may use, points its
@@ -10,10 +11,14 @@
 // Sends are best-effort and never hold up a turn.
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { readDataFile, writeDataFile } from "./checkouts.js";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { basename } from "node:path";
+import { checkoutPath, readDataFile, writeDataFile } from "./checkouts.js";
 import { siteMembers } from "./auth.js";
 import { getSandbox, joinLink, liveOrigin, parentId } from "./sandboxes.js";
 import { getSite } from "./sites.js";
+import { stageFileUpload, stageUpload } from "./photos.js";
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN ?? "";
 const CLOUD_KEY = process.env.AK_FEEDBACK_KEY ?? "";
@@ -22,6 +27,7 @@ export const telegramMode: "bot" | "cloud" | null = TOKEN ? "bot" : CLOUD_KEY ? 
 /** The webhook's secret_token, derived from the bot token so there's nothing else to configure. */
 export const webhookSecret = TOKEN ? createHash("sha256").update(`ak-telegram:${TOKEN}`).digest("hex").slice(0, 48) : "";
 const MAX = 4096; // Telegram's limit for one message
+const MAX_FILE = 15 * 1024 * 1024; // like the bar's uploads (Telegram itself hands bots at most 20 MB)
 const WAIT_MS = 120_000; // a watched turn waits this long for the sender's next message before notifying
 
 const isEmail = (s?: string | null): s is string => !!s && /^[^@\s]+@[^@\s]+$/.test(s);
@@ -38,13 +44,15 @@ export interface Status {
 
 // ─── transports ───────────────────────────────────────────────────────────
 
-/** A Bot API call: our own bot, or `base` (a member's bot, through its Sprites connector, which adds the token). */
-async function bot<T = unknown>(method: string, body: Record<string, unknown>, base = `https://api.telegram.org/bot${TOKEN}`): Promise<T> {
+/** A Bot API call: our own bot, or `base` (a member's bot, through its Sprites connector, which adds the token). A
+ *  FormData body goes as multipart (file uploads). */
+async function bot<T = unknown>(method: string, body: Record<string, unknown> | FormData, base = `https://api.telegram.org/bot${TOKEN}`): Promise<T> {
+  const form = body instanceof FormData;
   const r = await fetch(`${base}/${method}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(15_000),
+    headers: form ? {} : { "Content-Type": "application/json" },
+    body: form ? body : JSON.stringify(body),
+    signal: AbortSignal.timeout(form ? 60_000 : 15_000),
   });
   const j = (await r.json().catch(() => null)) as { ok?: boolean; result?: T; description?: string } | null;
   if (!j?.ok) throw new Error(`telegram ${method}: ${j?.description ?? r.status}`); // never the URL: it holds the token
@@ -72,6 +80,7 @@ interface Target {
 }
 interface Bot {
   api: string; // the connector's gateway URL
+  files?: string; // a second connector's, for file downloads (bots handed over before photos and files lack it)
   bot: string; // its username
   owner: number; // the member's Telegram id (= their private chat with it)
   secret: string; // its webhook's secret_token
@@ -200,7 +209,7 @@ const sendRich = (chat: number | string, text: string, base?: string) => {
 const fit = (body: string, tail: string) => (body.length + tail.length <= MAX ? body + tail : body.slice(0, MAX - tail.length - 1) + "…" + tail);
 
 /** Send `text` to `email` about `siteId` (a sandbox counts as its live site) if they're a member and turned it on there. Never throws. */
-export async function notify(siteId: string, email: string | undefined, text: string, page = "/"): Promise<void> {
+export async function notify(siteId: string, email: string | undefined, text: string, page = "/", files: string[] = []): Promise<void> {
   if (!telegramMode || !isEmail(email)) return;
   try {
     if (!(await member(siteId, email))) return;
@@ -210,6 +219,15 @@ export async function notify(siteId: string, email: string | undefined, text: st
     const chat = b ? b.owner : s.links[email.toLowerCase()]?.chat; // a Sprite has no links: only own bots
     if (!chat || (!b && !s.links[email.toLowerCase()]!.sites.includes(parentId(siteId)))) return;
     const m = await retry(() => sendRich(chat, text, b?.api));
+    for (const f of files) {
+      // The images the turn showed in the bar (.tmp/outputs/), each as a photo under the message (a GIF as a file, so it keeps moving).
+      const gif = /\.gif$/i.test(f);
+      const form = new FormData();
+      form.set("chat_id", String(chat));
+      form.set("reply_parameters", JSON.stringify({ message_id: m.message_id }));
+      form.set(gif ? "document" : "photo", new Blob([await readFile(f)]), basename(f));
+      await bot(gif ? "sendDocument" : "sendPhoto", form, b?.api).catch((e) => console.error(`[telegram] ${siteId}: image failed: ${(e as Error).message}`));
+    }
     s.msgs[`${chat}:${m.message_id}`] = s.last[chat] = { site: siteId, page };
     const keys = Object.keys(s.msgs);
     for (const k of keys.slice(0, Math.max(0, keys.length - 500))) delete s.msgs[k];
@@ -239,6 +257,7 @@ export function notifyTurn(t: {
   reply?: string;
   error?: string;
   shipped?: { subject: string; url?: string };
+  files?: string[]; // absolute paths of the images the turn showed
   watching: boolean;
 }): void {
   const site = getSite(t.siteId);
@@ -260,7 +279,7 @@ export function notifyTurn(t: {
   const where = `${host(t.siteId)}${page === "/" ? "" : page}${site.sandboxOf ? ` (sandbox ${t.siteId.split("--sb-")[1]})` : ""}`;
   const body = `${t.error ? `⚠ Failed on ${where}` : `✓ ${where}`}\n\n${/^(Scheduled run|From Agent Keyboard): /.test(t.ask) ? "" : "You: "}${t.ask.trim()}\n\n${t.error ? `Error: ${t.error}` : (t.reply ?? "").trim() || "(no reply)"}`;
   const tail = `${t.shipped ? `\n\nShipped: ${t.shipped.subject}${t.shipped.url ? `\n${t.shipped.url}` : ""}` : ""}\n\nOpen: ${open}\nReply to this message to answer.`;
-  const send = () => (lastSent.get(`${parentId(t.siteId)}\n${sender.toLowerCase()}`) ?? 0) <= ended && void notify(t.siteId, sender, fit(body, tail), page);
+  const send = () => (lastSent.get(`${parentId(t.siteId)}\n${sender.toLowerCase()}`) ?? 0) <= ended && void notify(t.siteId, sender, fit(body, tail), page, t.files);
   // A hosted Sprite freezes soon after the turn, so the timer can fire only at the next wake: usually their own next
   // message, whose request is handled after overdue timers. Fired late, look again in 10 s, once that message has counted.
   const wait = (ms: number): void => {
@@ -274,13 +293,13 @@ export function notifyTurn(t: {
 // ─── in ───────────────────────────────────────────────────────────────────
 
 /** A Telegram message for `siteId`'s `page` from `email`: sent like the bar, if they're still a member. The status. */
-export async function telegramInbound(siteId: string, email: string, text: string, page: string): Promise<number> {
+export async function telegramInbound(siteId: string, email: string, text: string, page: string, attachmentIds: string[] = []): Promise<number> {
   if (!getSite(siteId)) return 404;
   if (!isEmail(email) || !(await member(siteId, email))) return 403;
   const r = await fetch(`http://127.0.0.1:${process.env.PORT ?? 8080}/sites/${siteId}/messages`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-ak-internal": process.env.AK_INTERNAL_SECRET ?? "" },
-    body: JSON.stringify({ text, page, sender: email }),
+    body: JSON.stringify({ text, page, sender: email, attachmentIds }),
   });
   void r.body?.cancel(); // the response is the job's stream; the job runs on without it
   return r.status;
@@ -291,6 +310,9 @@ interface Message {
   chat: { id: number; type: string };
   from?: { id: number };
   text?: string;
+  caption?: string;
+  photo?: { file_id: string; file_size?: number }[];
+  document?: { file_id: string; file_size?: number; file_name?: string; mime_type?: string };
   reply_to_message?: { message_id: number };
   reply_markup?: { inline_keyboard?: { text: string }[][] };
 }
@@ -305,7 +327,7 @@ export async function telegramSetBot(siteId: string, email: string, b: Omit<Bot,
   const key = email.toLowerCase();
   if (!b) delete s.bots?.[key];
   else {
-    (s.bots ??= {})[key] = { api: b.api, bot: b.bot, owner: b.owner, secret: b.secret };
+    (s.bots ??= {})[key] = { api: b.api, files: b.files, bot: b.bot, owner: b.owner, secret: b.secret };
     s.last[b.owner] ??= { site: parentId(siteId), page: "/" }; // a plain message before any notification goes to the home page
   }
   await save();
@@ -333,7 +355,8 @@ export async function telegramUpdate(u: Update, own?: { email: string; bot: Bot 
     : u.message;
   if (!m || m.chat?.type !== "private") return;
   const chat = m.chat.id;
-  const text = (m.text ?? "").trim();
+  const text = (m.text ?? m.caption ?? "").trim();
+  const file = m.document ?? m.photo?.at(-1); // a photo comes in several sizes, the largest last
   const say = (t: string) => call("sendMessage", { chat_id: chat, text: t, reply_parameters: { message_id: m.message_id } }).catch(() => {});
   const s = await load();
   const connect = "Open the Agent Keyboard bar on your site, then tap Connect Telegram in its settings menu.";
@@ -358,7 +381,8 @@ export async function telegramUpdate(u: Update, own?: { email: string; bot: Bot 
   const email = own?.email ?? Object.keys(s.links).find((e) => s.links[e]!.chat === chat);
   if (!email) return void say(`This chat isn't connected. ${connect}`);
   if (text === "/stop") return void (await telegramDisconnect(email));
-  if (!text) return void say("Only text for now: photos and voice notes aren't sent yet.");
+  if (!text && !file) return void say("Only text, photos and files for now: voice notes and videos aren't sent yet.");
+  if ((file?.file_size ?? 0) > MAX_FILE) return void say("That file is too big (15 MB at most).");
   if (text.startsWith("/")) return void say(`Send a message to start a request, or reply to a notification to answer it. /stop ${own ? "pauses" : "disconnects"}.`);
   const replied = m.reply_to_message ? s.msgs[`${chat}:${m.reply_to_message.message_id}`] : undefined;
   const to = replied ?? s.last[chat];
@@ -366,7 +390,25 @@ export async function telegramUpdate(u: Update, own?: { email: string; bot: Bot 
   const domain = `${host(to.site)}${to.page === "/" ? "" : to.page}`;
   if (!own && !s.links[email]!.sites.includes(parentId(to.site)))
     return void say(`Telegram is off for ${domain}, so nothing was sent. Turn it on from the bar's settings menu.`);
-  const code = await telegramInbound(to.site, email, text, to.page).catch(() => 502);
+  let ids: string[] = [];
+  if (file && existsSync(checkoutPath(to.site))) { // (no checkout: a closed sandbox, which answers 410 below)
+    // Downloaded and staged like the bar's uploads (.tmp/uploads/), then attached to the message.
+    const files = own ? own.bot.files : `https://api.telegram.org/file/bot${TOKEN}`;
+    if (!files) return void say("To send photos and files, reconnect: tap Connect Telegram in the bar's settings menu again.");
+    try {
+      const f = (await call("getFile", { file_id: file.file_id })) as { file_path?: string };
+      if (!f.file_path) throw new Error("no file_path");
+      const r = await fetch(`${files}/${f.file_path}`, { signal: AbortSignal.timeout(60_000) });
+      if (!r.ok) throw new Error(`download ${r.status}`); // never the URL: it holds the token
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length > MAX_FILE) return void say("That file is too big (15 MB at most).");
+      ids = [(m.document ? await stageFileUpload(to.site, buf, m.document.file_name ?? "file", m.document.mime_type) : await stageUpload(to.site, buf)).id];
+    } catch (e) {
+      console.error(`[telegram] ${to.site}: attachment failed: ${(e as Error).message}`);
+      return void say("Couldn't fetch that file from Telegram. Try again in a minute.");
+    }
+  }
+  const code = await telegramInbound(to.site, email, text, to.page, ids).catch(() => 502);
   if (code !== 200)
     return void say(code === 403 ? `You're no longer a member of ${domain}.` : code === 410 ? "That sandbox is closed. Open the live site to continue." : `Couldn't send it (${code}). Try again in a minute.`);
   if (tap) await Promise.all([call("editMessageReplyMarkup", { chat_id: chat, message_id: m.message_id }).catch(() => {}), say(`→ ${text}`)]);

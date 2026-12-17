@@ -26,6 +26,7 @@ import { needsReview } from "./auth.js";
 import { emailReviewers } from "./team.js";
 import { wakeForJob } from "./cron.js";
 import { notifyTurn, telegramTouch } from "./telegram.js";
+import { outputPath } from "./photos.js";
 
 const TERMINAL = new Set<JobStatus>(["done", "error", "interrupted"]);
 const DB_THROTTLE_MS = 2_000;
@@ -104,7 +105,8 @@ function emitTurn(job: Job, failed: boolean): void {
   const shipped = git?.changed && git.pushed && git.headSha
     ? { subject: git.subject ?? git.headSha.slice(0, 7), ...(repo.includes("github.com") ? { url: `${repo.replace(/\.git$/, "")}/commit/${git.headSha}` } : {}) }
     : undefined;
-  notifyTurn({ siteId: job.siteId, page: job.page, sender: job.sender, ask: job.ask, reply: String(r.reply ?? ""), shipped, watching });
+  notifyTurn({ siteId: job.siteId, page: job.page, sender: job.sender, ask: job.ask, reply: String(r.reply ?? ""), shipped, watching,
+    files: ((r.images ?? []) as { name: string }[]).map((i) => outputPath(job.siteId, i.name)).filter((p): p is string => !!p) });
   if (git?.changed && git.pushed && git.headSha) {
     void emit(job.siteId, "push", {
       job_id: job.jobId,
