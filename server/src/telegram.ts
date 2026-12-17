@@ -172,18 +172,18 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 /** Our replies' Markdown as Telegram HTML (bold, code, links, headings, bullets). Every tag is emitted in pairs, so it always parses. */
 export const tgHtml = (md: string) =>
   md
-    .split(/(```[\s\S]*?```|`[^`\n]+`)/)
-    .map((part, i) =>
-      i % 2
-        ? part.startsWith("```")
-          ? `<pre>${esc(part.replace(/^```[^\n]*\n?/, "").replace(/\n?```$/, ""))}</pre>`
-          : `<code>${esc(part.slice(1, -1))}</code>`
-        : esc(part)
-            .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
-            .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>')
-            .replace(/^#{1,6} +(.+)$/gm, "<b>$1</b>")
-            .replace(/^(\s*)[-*] /gm, "$1• "),
-    )
+    .split(/(```[\s\S]*?```)/)
+    .map((part, i) => {
+      if (i % 2) return `<pre>${esc(part.replace(/^```[^\n]*\n?/, "").replace(/\n?```$/, ""))}</pre>`;
+      // inline code out as placeholders first, so bold around it (**`abc123` done**) still pairs up
+      const code: string[] = [];
+      return esc(part.replace(/\0/g, "").replace(/`([^`\n]+)`/g, (_, c: string) => `\0${code.push(c) - 1}\0`))
+        .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+        .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>')
+        .replace(/^#{1,6} +(.+)$/gm, "<b>$1</b>")
+        .replace(/^(\s*)[-*] /gm, "$1• ")
+        .replace(/\0(\d+)\0/g, (_, n: string) => `<code>${esc(code[+n]!)}</code>`);
+    })
     .join("");
 /** sendMessage as HTML, falling back to the plain text if Telegram can't parse it. A ```options block becomes tap buttons
  *  (each sends its line back, like the bar's). */
