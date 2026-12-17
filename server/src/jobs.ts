@@ -100,12 +100,14 @@ function emitTurn(job: Job, failed: boolean): void {
     reply: String(r.reply ?? "").slice(0, 1000),
     duration_ms: Date.now() - job.turnStart,
   }).catch(() => {});
-  const git = r.git as { changed?: boolean; pushed?: boolean; headSha?: string; branch?: string; subject?: string } | undefined;
+  const git = r.git as { changed?: boolean; pushed?: boolean; headSha?: string; branch?: string; subject?: string; files?: string[] } | undefined;
   const repo = getSite(job.siteId)?.repo ?? "";
   const shipped = git?.changed && git.pushed && git.headSha
     ? { subject: git.subject ?? git.headSha.slice(0, 7), ...(repo.includes("github.com") ? { url: `${repo.replace(/\.git$/, "")}/commit/${git.headSha}` } : {}) }
     : undefined;
-  notifyTurn({ siteId: job.siteId, page: job.page, sender: job.sender, ask: job.ask, reply: String(r.reply ?? ""), shipped, watching,
+  notifyTurn({ siteId: job.siteId, page: job.page, sender: job.sender, ask: job.ask, reply: String(r.reply ?? ""), shipped,
+    // A push to server/ or widget/ (this repo's own) redeploys within the 2-min wait and the timer dies with it: send now.
+    watching: watching && !(shipped && git?.files?.some((f) => /^(server|widget)\//.test(f))),
     files: ((r.images ?? []) as { name: string }[]).map((i) => outputPath(job.siteId, i.name)).filter((p): p is string => !!p) });
   if (git?.changed && git.pushed && git.headSha) {
     void emit(job.siteId, "push", {
