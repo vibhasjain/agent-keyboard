@@ -25,6 +25,7 @@ import {
   InputChannel,
 } from "./claude.js";
 import { startJob } from "./jobs.js";
+import { closedReason, getSandbox } from "./sandboxes.js";
 
 const PENDING_DIR = join(DATA_DIR, "agent-keyboard", "pending-resume");
 
@@ -170,9 +171,9 @@ async function decideResumes(): Promise<Marker[]> {
       if (!(Date.now() - Date.parse(marker.at ?? "") < 30 * 60_000)) continue;
       // (c) Loop cap.
       if (!((marker.resumeCount ?? 0) < 3)) continue;
-      // (d) Site still allow-listed.
+      // (d) Site still allow-listed, and not a sandbox published or archived since (its branch is gone).
       const s = getSite(marker.siteId ?? "");
-      if (!s) continue;
+      if (!s || closedReason(getSandbox(s.id))) continue;
       // (e) Conversation not cleared / rotated since the marker was written.
       // Old (pre-page-scope) markers lack pageSlug → "" → the site root, which
       // is correct: every pre-deploy job was root-scoped.
