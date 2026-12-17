@@ -937,18 +937,19 @@ app.delete("/sites/:siteId/telegram", authed, (req, res) => {
   const u = telegramUser(req, res);
   if (u) telegramDisconnect(u.email, u.auth).then(() => res.json({ ok: true }), telegramFail(res));
 });
-// Spec 42: the control plane hands over a member's own bot ({email, api, bot, owner, secret}; api null takes it back).
+// Spec 42: the control plane hands over a member's own bot ({email, api, files?, bot, owner, secret}; api null takes it back).
 app.post("/sites/:siteId/telegram/bot", authed, async (req, res) => {
   if (authedUser(req)?.id !== "internal") return void res.status(403).json({ error: "internal only" });
   const site = getSite(req.params.siteId ?? "");
-  const { email, api, bot, owner, secret } = (req.body ?? {}) as Record<string, unknown>;
+  const { email, api, files, bot, owner, secret } = (req.body ?? {}) as Record<string, unknown>;
   if (!site || site.sandboxOf) return void res.status(404).json({ error: "unknown site" });
   if (typeof email !== "string" || !email.includes("@")) return void res.status(400).json({ error: "email required" });
   // The control plane picks the gateway host per Fly account (cloud fly.mjs gateway()); only the shape is checked here. Internal
   // calls come over loopback, so a caller could rewrite this Sprite's env anyway: a host allow-list added no safety.
-  if (api !== null && !(typeof api === "string" && /^https?:\/\/[\w.-]+(:\d+)?\/v1\/gateway\/custom_api\/[\w-]+$/.test(api) && typeof bot === "string" && Number.isSafeInteger(owner) && typeof secret === "string" && /^[\w-]{16,256}$/.test(secret)))
+  const gw = (u: unknown) => typeof u === "string" && /^https?:\/\/[\w.-]+(:\d+)?\/v1\/gateway\/custom_api\/[\w-]+$/.test(u);
+  if (api !== null && !(gw(api) && (files === undefined || gw(files)) && typeof bot === "string" && Number.isSafeInteger(owner) && typeof secret === "string" && /^[\w-]{16,256}$/.test(secret)))
     return void res.status(400).json({ error: "api (a Sprites gateway URL, or null), bot, owner and secret required" });
-  await telegramSetBot(site.id, email, api === null ? null : { api: api as string, bot: bot as string, owner: owner as number, secret: secret as string });
+  await telegramSetBot(site.id, email, api === null ? null : { api: api as string, files: files as string | undefined, bot: bot as string, owner: owner as number, secret: secret as string });
   res.json({ ok: true });
 });
 // Spec 42: a member's own bot's webhook, found by its secret_token. Answered only once the update is handled and, if it
