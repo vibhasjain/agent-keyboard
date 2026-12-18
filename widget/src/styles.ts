@@ -425,6 +425,7 @@ button::-moz-focus-inner{ border:0; }
 :host(.ak-docked) .ak-ov-close svg{ transform:rotate(-90deg); }
 .ak-ov-settings{ left:10px; }
 .ak-ov-close:hover, .ak-ov-settings:hover, .ak-ov-settings.on{ color:var(--ak-accent); background:color-mix(in srgb,var(--ak-bg) 72%,transparent); }
+.ak-ov-settings.on{ z-index:5; } /* above the sheet, so it still closes it */
 
 /* settings dropdown (top-left) */
 .ak-menu{
@@ -437,6 +438,14 @@ button::-moz-focus-inner{ border:0; }
   display:flex; flex-direction:column; gap:1px;
   animation:ak-pop .16s cubic-bezier(.2,.7,.2,1);
 }
+/* a full-panel sheet that scrolls, so a long Keys list stays reachable (as anymcp.chat's bar does) */
+.ak-menu{
+  top:0; left:0; right:0; bottom:0;
+  padding:calc(52px + env(safe-area-inset-top,0px) + var(--ak-vvt, 0px)) max(10px, calc((100% - 600px) / 2)) calc(10px + env(safe-area-inset-bottom,0px));
+  border:none; border-radius:0; box-shadow:none; background:var(--ak-bg);
+  overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain;
+}
+.ak-menu > *{ flex-shrink:0; }
 .ak-menu-id{
   font-family:var(--ak-mono); font-size:10.5px; color:var(--ak-ink3);
   padding:7px 11px 8px; margin-bottom:3px; border-bottom:1px solid var(--ak-rule);
@@ -472,6 +481,12 @@ button::-moz-focus-inner{ border:0; }
 .ak-menu-item[data-tip]:focus-visible::after{ opacity:1; transform:translate(0,-50%); }
 .ak-menu-item[data-tip]:hover::before,
 .ak-menu-item[data-tip]:focus-visible::before{ opacity:1; transform:translate(0,-50%) rotate(45deg); }
+.ak-menu .ak-menu-id{ max-width:none; }
+/* tips drop below the item (no room to the right in a full sheet); touch has no hover, so none there */
+.ak-menu-item[data-tip]::before{ display:none; }
+.ak-menu-item[data-tip]::after{ left:38px; top:calc(100% - 4px); transform:translateY(-4px); }
+.ak-menu-item[data-tip]:hover::after, .ak-menu-item[data-tip]:focus-visible::after{ transform:none; }
+@media (hover:none){ .ak-menu-item[data-tip]::after{ display:none; } }
 .ak-menu-item:disabled{ cursor:default; color:color-mix(in srgb,var(--ak-ink2) 38%,transparent); }
 .ak-menu-item:disabled svg{ color:color-mix(in srgb,var(--ak-ink3) 38%,transparent); }
 .ak-menu-item:disabled:hover{ background:none; color:color-mix(in srgb,var(--ak-ink2) 38%,transparent); }
