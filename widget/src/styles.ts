@@ -87,6 +87,7 @@ button::-moz-focus-inner{ border:0; }
   flex:1; min-width:0; text-align:left;
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
   font-family:var(--ak-mono); font-size:11.5px; line-height:1; letter-spacing:.015em;
+  position:relative; top:-.5px; /* optical: lowercase sits low in a centred line box */
 }
 .ak-mini-arrow{ flex:none; color:var(--ak-accent); opacity:.75; }
 
