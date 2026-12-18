@@ -59,7 +59,7 @@ button::-moz-focus-inner{ border:0; }
 .ak-mini{
   display:flex; align-items:center; gap:9px;
   margin-left:auto; margin-right:0;
-  width:auto; max-width:206px; height:44px; padding:0 15px;
+  width:auto; max-width:206px; height:44px; padding:0 15px 0 19px;
   border-radius:999px; border:1px solid color-mix(in srgb,var(--ak-ink) 13%,transparent);
   background:color-mix(in srgb,var(--ak-bg) 92%,transparent); /* Menu++ sticky nav: bg-zinc-950/80 */
   box-shadow:0 7px 24px rgba(0,0,0,.28);
