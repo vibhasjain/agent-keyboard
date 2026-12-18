@@ -59,8 +59,8 @@ button::-moz-focus-inner{ border:0; }
 .ak-mini{
   display:flex; align-items:center; gap:9px;
   margin-left:auto; margin-right:0;
-  width:auto; max-width:206px; height:44px; padding:0 11px;
-  border-radius:10px; border:1px solid color-mix(in srgb,var(--ak-ink) 13%,transparent);
+  width:auto; max-width:206px; height:44px; padding:0 15px;
+  border-radius:999px; border:1px solid color-mix(in srgb,var(--ak-ink) 13%,transparent);
   background:color-mix(in srgb,var(--ak-bg) 92%,transparent); /* Menu++ sticky nav: bg-zinc-950/80 */
   box-shadow:0 7px 24px rgba(0,0,0,.28);
   backdrop-filter:blur(24px); /* Menu++ sticky nav: backdrop-blur-xl */
@@ -92,8 +92,8 @@ button::-moz-focus-inner{ border:0; }
 
 /* ---- pill: the same corner box, swapped in while a job streams ---- */
 .ak-pill{
-  width:206px; height:44px; padding:0 11px; margin:0;
-  border-radius:10px;
+  width:206px; height:44px; padding:0 15px; margin:0;
+  border-radius:999px;
   display:flex; align-items:center;
   background:color-mix(in srgb,var(--ak-bg) 96%,transparent);
   border:1px solid var(--ak-line);
@@ -109,7 +109,7 @@ button::-moz-focus-inner{ border:0; }
 
 /* ---- live browser indicator: inset into the corner surface + transcript top ---- */
 .ak-browser-indicator{
-  height:24px; padding:0 7px; border:0; border-radius:7px; background:color-mix(in srgb,var(--ak-bg) 72%,transparent);
+  height:24px; padding:0 8px; border:0; border-radius:999px; background:color-mix(in srgb,var(--ak-bg) 72%,transparent);
   color:var(--ak-ink3); cursor:pointer; display:flex; align-items:center; gap:6px;
   font-family:var(--ak-mono); font-size:9.5px; line-height:1; letter-spacing:.035em;
   transition:color .16s ease, background .16s ease;
