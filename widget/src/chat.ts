@@ -90,7 +90,7 @@ globalThis.visualViewport?.addEventListener('resize', snapBack)
 globalThis.visualViewport?.addEventListener('scroll', snapBack)
 
 // -- lightbox (tap a thumb → full-screen; pinch/wheel/double-tap zooms; swipe or ←/→ steps through every
-// image in the transcript, across turns; tap, swipe down or Esc closes) -------------------
+// image in the transcript, across turns; tap, swipe up/down or Esc closes) -------------------
 let lbHost: ShadowRoot | null = null
 let lbEl: HTMLElement | null = null
 let lbImg: HTMLImageElement | null = null
@@ -147,7 +147,7 @@ export function openLightbox(thumb: HTMLImageElement): void {
     let g = { s: 1, x: 0, y: 0, d: 0, mx: 0, my: 0 } // gesture start
     let moved = false
     let multi = false // a second finger joined: a pinch, never a swipe
-    let axis = '' // a one-finger drag's direction, fixed once it moves: 'x' steps, 'y' (down) closes
+    let axis = '' // a one-finger drag's direction, fixed once it moves: 'x' steps, 'y' (up or down) closes
     let lastTap = 0
     let tapTimer = 0
     const centre = () => ({ x: innerWidth / 2, y: innerHeight / 2 })
@@ -175,12 +175,12 @@ export function openLightbox(thumb: HTMLImageElement): void {
         lbZoom(s, m.x - c.x - (s / g.s) * (g.mx - c.x - g.x), m.y - c.y - (s / g.s) * (g.my - c.y - g.y))
       } else if (lbS > 1) lbZoom(lbS, g.x + m.x - g.mx, g.y + m.y - g.my)
       else if (!multi && moved) {
-        // the swipe follows the finger; pulling down also fades the backdrop
+        // the swipe follows the finger; pulling up or down also fades the backdrop
         const dx = m.x - g.mx
-        const dy = Math.max(0, m.y - g.my)
+        const dy = m.y - g.my
         axis ||= Math.abs(m.y - g.my) > Math.abs(dx) ? 'y' : 'x'
         lbImg!.style.transform = axis === 'x' ? `translateX(${dx}px)` : `translateY(${dy}px)`
-        if (axis === 'y') lbEl!.style.background = `rgba(0,0,0,${0.9 * Math.max(0.2, 1 - dy / 300)})`
+        if (axis === 'y') lbEl!.style.background = `rgba(0,0,0,${0.9 * Math.max(0.2, 1 - Math.abs(dy) / 300)})`
       }
     })
     const up = (e: PointerEvent) => {
@@ -189,7 +189,7 @@ export function openLightbox(thumb: HTMLImageElement): void {
       const swipe = !multi && lbS === 1 && e.type === 'pointerup' ? e.clientX - g.mx : 0
       if (lbS <= 1.05) lbZoom(1, 0, 0)
       lbEl!.style.background = ''
-      if (!multi && axis === 'y' && e.type === 'pointerup' && e.clientY - g.my > 80) return closeLightbox()
+      if (!multi && axis === 'y' && e.type === 'pointerup' && Math.abs(e.clientY - g.my) > 80) return closeLightbox()
       if (Math.abs(swipe) > 50 && Math.abs(swipe) > Math.abs(e.clientY - g.my)) return stepLightbox(swipe < 0 ? 1 : -1)
       if (moved || e.type === 'pointercancel') return
       const now = Date.now()
