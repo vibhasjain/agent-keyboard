@@ -9,13 +9,15 @@ import { ICON_PATHS } from './dom'
 // Corner copy button on code blocks; chat.ts's delegated click copies the block.
 const COPY_CODE = `<button type="button" class="ak-copy-code" aria-label="Copy code" title="Copy"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS.copy}</svg></button>`
 
+// A masked text field, not a password one: browsers offer to save a password field's value as a login.
+const MASK = typeof CSS !== 'undefined' && CSS.supports('-webkit-text-security', 'disc')
 /** A key card: a password field to save `name` (with a hint), or a masked value to reveal. */
 const keyBtn = (k: string, ic: string, label: string): string =>
   `<button type="${k ? 'button' : 'submit'}" class="ak-icon-btn"${k ? ` data-k="${k}"` : ''} aria-label="${label}" title="${label}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[ic]}</svg></button>`
 export const keyCard = (name: string, hint?: string, remove = false): string =>
   `<form class="ak-key" data-name="${name}"><b>${name}</b>${
     hint
-      ? `<input type="password" autocomplete="off" aria-label="${name}" placeholder="${hint}">${keyBtn('', 'check', 'Save')}${remove ? keyBtn('remove', 'trash', 'Remove') : ''}`
+      ? `<input type="${MASK ? 'text' : 'password'}" autocomplete="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore aria-label="${name}" placeholder="${hint}">${keyBtn('', 'check', 'Save')}${remove ? keyBtn('remove', 'trash', 'Remove') : ''}`
       : `<code>••••••••</code>${keyBtn('view', 'eye', 'View')}${keyBtn('copy', 'copy', 'Copy')}${keyBtn('forget', 'x', 'Done, forget it')}`
   }</form>`
 
