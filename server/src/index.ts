@@ -78,7 +78,7 @@ import {
 } from "./jobstore.js";
 import { openSse, startKeepalive, writeFrame } from "./sse.js";
 import { readEvents, setOnHookDisabled, setWebhook } from "./events.js";
-import { telegramDisconnect, telegramLink, telegramManaged, telegramSet, telegramSetBot, telegramStatus, telegramUpdate, webhookSecret } from "./telegram.js";
+import { telegramDisconnect, telegramLink, telegramManaged, telegramPending, telegramSet, telegramSetBot, telegramStatus, telegramUpdate, webhookSecret } from "./telegram.js";
 import { startBrowserDetection, streamScreen, withBrowserStatus } from "./screen.js";
 
 const SERVER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -875,7 +875,8 @@ app.delete("/sites/:siteId/secrets/:name", authed, async (req, res) => {
 // The control plane's watcher session on a hosted Sprite (spec 39): POST runs due cron slots now; both say busy.
 app.all("/wake", authed, async (req, res) => {
   if (authedUser(req)?.id !== "internal") return void res.status(403).json({ error: "the internal secret only" });
-  res.json(await wakeCheck(req.method === "POST"));
+  const r = await wakeCheck(req.method === "POST");
+  res.json({ busy: r.busy || telegramPending() }); // a watched turn's Telegram notice waits 2 min: stay up for it
 });
 
 app.post("/sites/:siteId/secrets/out", authed, express.raw({ type: () => true, limit: "8kb" }), (req, res) => {

@@ -248,6 +248,10 @@ export function telegramTouch(siteId: string, email?: string): void {
   if (telegramMode && isEmail(email)) lastSent.set(`${parentId(siteId)}\n${email.toLowerCase()}`, Date.now());
 }
 
+let pending = 0; // watched turns whose notice is still waiting
+/** Notices still waiting to go out: a hosted Sprite must stay awake for them. */
+export const telegramPending = (): boolean => pending > 0;
+
 /** A turn ended: tell its sender now if no tab is watching it, else in 2 min unless they've sent another message by then. */
 export function notifyTurn(t: {
   siteId: string;
@@ -282,9 +286,11 @@ export function notifyTurn(t: {
   const send = () => (lastSent.get(`${parentId(t.siteId)}\n${sender.toLowerCase()}`) ?? 0) <= ended && void notify(t.siteId, sender, fit(body, tail), page, t.files);
   // A hosted Sprite freezes soon after the turn, so the timer can fire only at the next wake: usually their own next
   // message, whose request is handled after overdue timers. Fired late, look again in 10 s, once that message has counted.
+  // The watcher keeps it awake while one is pending (telegramPending, GET /wake), so the timer fires on time.
   const wait = (ms: number): void => {
     const due = Date.now() + ms;
-    setTimeout(() => (Date.now() > due + 5_000 ? wait(10_000) : send()), ms).unref();
+    pending++;
+    setTimeout(() => (pending--, Date.now() > due + 5_000 ? wait(10_000) : send()), ms).unref();
   };
   if (t.watching) wait(WAIT_MS);
   else send();
