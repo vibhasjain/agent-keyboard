@@ -16,7 +16,7 @@ import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { checkoutPath, readDataFile, writeDataFile } from "./checkouts.js";
 import { siteMembers } from "./auth.js";
-import { getSandbox, joinLink, liveOrigin, parentId } from "./sandboxes.js";
+import { closedReason, getSandbox, joinLink, liveOrigin, parentId } from "./sandboxes.js";
 import { getSite } from "./sites.js";
 import { stageFileUpload, stageUpload } from "./photos.js";
 
@@ -385,13 +385,19 @@ export async function telegramUpdate(u: Update, own?: { email: string; bot: Bot 
   if ((file?.file_size ?? 0) > MAX_FILE) return void say("That file is too big (15 MB at most).");
   if (text.startsWith("/")) return void say(`Send a message to start a request, or reply to a notification to answer it. /stop ${own ? "pauses" : "disconnects"}.`);
   const replied = m.reply_to_message ? s.msgs[`${chat}:${m.reply_to_message.message_id}`] : undefined;
-  const to = replied ?? s.last[chat];
+  let to = replied ?? s.last[chat];
   if (!to) return void say("Nothing to answer yet. Reply to a notification once you get one.");
+  let msg = text;
+  const closed = closedReason(getSandbox(to.site));
+  if (closed) { // a closed sandbox's thread carries on with the live site's agent
+    msg = `[Sent from Telegram in the thread of sandbox ${to.site.split("--sb-")[1]}, which ${closed}.]\n\n${text}`;
+    to = { site: parentId(to.site), page: to.page };
+  }
   const domain = `${host(to.site)}${to.page === "/" ? "" : to.page}`;
   if (!own && !s.links[email]!.sites.includes(parentId(to.site)))
     return void say(`Telegram is off for ${domain}, so nothing was sent. Turn it on from the bar's settings menu.`);
   let ids: string[] = [];
-  if (file && existsSync(checkoutPath(to.site))) { // (no checkout: a closed sandbox, which answers 410 below)
+  if (file && existsSync(checkoutPath(to.site))) {
     // Downloaded and staged like the bar's uploads (.tmp/uploads/), then attached to the message.
     const files = own ? own.bot.files : `https://api.telegram.org/file/bot${TOKEN}`;
     if (!files) return void say("To send photos and files, reconnect: tap Connect Telegram in the bar's settings menu again.");
@@ -408,10 +414,10 @@ export async function telegramUpdate(u: Update, own?: { email: string; bot: Bot 
       return void say("Couldn't fetch that file from Telegram. Try again in a minute.");
     }
   }
-  const code = await telegramInbound(to.site, email, text, to.page, ids).catch(() => 502);
+  const code = await telegramInbound(to.site, email, msg, to.page, ids).catch(() => 502);
   if (code !== 200)
     return void say(code === 403 ? `You're no longer a member of ${domain}.` : code === 410 ? "That sandbox is closed. Open the live site to continue." : `Couldn't send it (${code}). Try again in a minute.`);
   if (tap) await Promise.all([call("editMessageReplyMarkup", { chat_id: chat, message_id: m.message_id }).catch(() => {}), say(`→ ${text}`)]);
-  else if (replied) await call("setMessageReaction", { chat_id: chat, message_id: m.message_id, reaction: [{ type: "emoji", emoji: "👀" }] }).catch(() => say("Sent."));
-  else await say(`→ ${domain}`);
+  else if (replied && !closed) await call("setMessageReaction", { chat_id: chat, message_id: m.message_id, reaction: [{ type: "emoji", emoji: "👀" }] }).catch(() => say("Sent."));
+  else await say(`→ ${domain}${closed ? ` (that sandbox ${closed})` : ""}`);
 }
