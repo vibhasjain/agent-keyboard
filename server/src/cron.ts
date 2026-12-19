@@ -16,6 +16,7 @@ import { dirname, join } from "node:path";
 import { DATA_DIR } from "./checkouts.js";
 import { loadHarness } from "./harness.js";
 import { busy, listActive } from "./jobs.js";
+import { siteMembers } from "./auth.js";
 import { SITES } from "./sites.js";
 
 const TICK_MS = 5 * 60_000;
@@ -384,7 +385,8 @@ async function postWake(at: number | null): Promise<void> {
   const res = await fetch(process.env.AK_WAKE_URL || "https://agent-keyboard-cloud.fly.dev/cloud/wake-at", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-ak-feedback": key! },
-    body: JSON.stringify({ at: at === null ? null : new Date(at).toISOString() }),
+    // halo (not a Sprite) also hands over its members, so the control plane's MCP lists halo to them only.
+    body: JSON.stringify({ at: at === null ? null : new Date(at).toISOString(), ...(!process.env.AK_FEEDBACK_KEY && { members: await siteMembers("halo") }) }),
     signal: AbortSignal.timeout(20_000),
   }).catch((err: Error) => ({ ok: false, status: err.message }));
   if (!res.ok) console.error(`[jobs-cron] wake-at report failed: ${res.status}`);
