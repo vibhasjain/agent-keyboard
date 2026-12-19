@@ -76,8 +76,9 @@ async function bundle(entry, outfile, gzipBudgetKB, extra = {}) {
 // 44.4: browser dictation keeps listening through Chrome's silence cut-offs until the mic is tapped off (~0.12 KB, 2026-12-06).
 // 45.4: Telegram's sandbox links (#ak_join) put it at 45.00 > 45.0 and every server deploy failed from aa71210 (2026-12-14);
 //       plus each member's own bot in the menu (spec 42, ~0.05 KB, 2026-12-15). Demo 46.2 for the same.
-await bundle('src/index.ts', 'dist/widget.js', 45.4)
-await bundle('src/demo/index.ts', 'dist/demo.js', 46.2)
+// 45.8: swipe down closes the photo viewer (~0.11 KB, 2026-12-19). Demo 46.6.
+await bundle('src/index.ts', 'dist/widget.js', 45.8)
+await bundle('src/demo/index.ts', 'dist/demo.js', 46.6)
 
 // The notes editor (Milkdown Crepe), lazy-loaded by the widget only when Notes
 // opens. Its CSS is bundled separately (resolving Crepe's @imports) and inlined
