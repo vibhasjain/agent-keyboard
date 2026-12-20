@@ -198,6 +198,7 @@ export const tgHtml = (md: string) =>
  *  (each sends its line back, like the bar's). */
 const sendRich = (chat: number | string, text: string, base?: string) => {
   const opts: string[] = [];
+  text = text.replace(/```signin[^\n]*\n(\S+)[^`]*```/g, "$1"); // a sign-in block: its bare URL, which Telegram links
   text = text.replace(/\n*```options[^\n]*\n([\s\S]*?)\n?```/g, (_, b: string) => (opts.push(...b.split("\n").map((l) => l.trim()).filter(Boolean)), ""));
   const body = { chat_id: chat, link_preview_options: { is_disabled: true }, ...(opts.length && { reply_markup: { inline_keyboard: opts.slice(0, 20).map((o, i) => [{ text: o.slice(0, 200), callback_data: `o${i}` }]) } }) };
   return bot<{ message_id: number }>("sendMessage", { ...body, text: tgHtml(text), parse_mode: "HTML" }, base).catch((e: Error) =>

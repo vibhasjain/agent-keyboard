@@ -200,7 +200,7 @@ export function mcpOAuthNote(siteKey: string, siteId: string): string {
   const base = `http://127.0.0.1:${PORT}/sites/${siteId}/mcp-servers`;
   const list = listServers(siteKey);
   return (
-    ` To connect an OAuth MCP server for the owner (never use Claude Code's own MCP sign-in or \`claude mcp add\` here: its localhost callback can't reach this box), run \`curl -sS -X POST ${base} -H "x-ak-internal: $AK_INTERNAL_SECRET" -H "Content-Type: application/json" -d '{"url":"<https MCP URL>","page":"<path you were sent from>"}'\` (optional "name", or "client_id"/"client_secret" if it says registration isn't supported) and reply with its signInUrl as a markdown link "Sign in to <name>"; after they approve, its tools load from the next message. List with GET on that URL, disconnect with DELETE ${base}/<name> (same header).` +
+    ` To connect an OAuth MCP server for the owner (never use Claude Code's own MCP sign-in or \`claude mcp add\` here: its localhost callback can't reach this box), run \`curl -sS -X POST ${base} -H "x-ak-internal: $AK_INTERNAL_SECRET" -H "Content-Type: application/json" -d '{"url":"<https MCP URL>","page":"<path you were sent from>"}'\` (optional "name", or "client_id"/"client_secret" if it says registration isn't supported) and reply with its signInUrl in a \`signin\` block labelled "Sign in to <name>"; after they approve, its tools load from the next message. List with GET on that URL, disconnect with DELETE ${base}/<name> (same header).` +
     (list.length ? ` Connected MCP servers: ${list.map((s) => s.name + (s.expired ? " (sign-in expired: offer a Reconnect link by running the connect command again)" : "")).join(", ")}.` : "")
   );
 }
@@ -223,7 +223,7 @@ export function mcpAuthRouter(): Router {
       (db().sites[p.siteKey] ??= {})[p.name] = { ...p.client, url: p.url, resource: p.resource, tokenEndpoint: p.tokenEndpoint, access: t.access_token, refresh: t.refresh_token, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined };
       save();
       console.log(`[mcp-oauth] ${p.siteKey} connected ${p.name}`);
-      res.send(page(`Connected to ${esc(p.name)}`, `Taking you back… Its tools work from your next message.`, p.back));
+      res.send(page(`Connected to ${esc(p.name)}`, `Taking you back… Its tools work from your next message.<script>setTimeout(() => window.close(), 1500)</script>`, p.back));
     } catch (e) {
       res.status(502).send(page("Couldn't finish signing in", esc((e as Error).message), p.back));
     }

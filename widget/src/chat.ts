@@ -1283,6 +1283,13 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
       )
       return
     }
+    // A ```signin link opens as a popup: a window a script opened may close itself after approval.
+    const signin = (e.target as HTMLElement)?.closest?.('a.ak-signin') as HTMLAnchorElement | null
+    if (signin) {
+      e.preventDefault()
+      window.open(signin.href, 'ak-signin', 'popup,noopener,width=480,height=640')
+      return
+    }
     const key = (e.target as HTMLElement)?.closest?.('.ak-key button[data-k]') as HTMLButtonElement | null
     if (key) return void keyButton(key)
     const btn = (e.target as HTMLElement)?.closest?.('.ak-opts .ak-opt') as HTMLButtonElement | null

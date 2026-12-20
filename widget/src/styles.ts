@@ -562,6 +562,8 @@ button::-moz-focus-inner{ border:0; }
 .ak-copy-code:hover, .ak-copy-code:focus-visible{ opacity:1; color:var(--ak-ink); }
 .ak-t .ak-t-body a{ color:var(--ak-accent); text-decoration:underline; text-underline-offset:2px; overflow-wrap:anywhere; }
 .ak-t .ak-t-body a:hover{ color:var(--ak-accent); }
+.ak-t .ak-t-body a.ak-signin{ display:inline-block; text-decoration:none; }
+.ak-t .ak-t-body a.ak-signin:not(:hover){ color:var(--ak-ink); }
 /* @handle mention: the agent's identity color as text, tint + hairline from the same hex */
 .ak-at{ padding:0 5px 1px; border-radius:6px; border:1px solid; white-space:nowrap; font-size:.95em; }
 .ak-t .ak-t-body a.ak-at{ color:inherit; text-decoration:none; cursor:pointer; }

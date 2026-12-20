@@ -143,6 +143,13 @@ export function renderMarkdown(src: string): string {
           continue
         }
       }
+      // ```signin → a sign-in button that chat.ts opens as a popup, so the approval page can window.close() itself.
+      // Line 1 is the https URL (already HTML-escaped), line 2 an optional label.
+      const url = body[0]?.trim() ?? ''
+      if (info === 'signin' && /^https:\/\/[^\s<>]+$/.test(url)) {
+        out.push(`<p><a class="ak-opt ak-signin" href="${url}" target="_blank" rel="noopener noreferrer">${body.slice(1).join(' ').trim() || 'Sign in'}</a></p>`)
+        continue
+      }
       // ```secret NAME / ```reveal NAME → a key card (chat.ts): the value never passes through the chat.
       const name = body[0]?.trim() ?? ''
       if ((info === 'secret' || info === 'reveal') && /^[A-Z][A-Z0-9_]{0,63}$/.test(name)) {
