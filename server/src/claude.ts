@@ -399,6 +399,8 @@ export class InputChannel {
   private sink: ((text: string) => void) | null = null;
   private buffered: string[] = [];
   private closed = false;
+  /** Ends the session the way its idle timer does (set by the runner). */
+  end: (() => void) | null = null;
   push(text: string): boolean {
     if (this.closed) return false;
     if (this.sink) this.sink(text);
@@ -1282,12 +1284,15 @@ export async function* runStreamingSession(
     // Worker sites pause between queue items; the interactive default (45s) ends
     // their session mid-queue, so a site may set its own idle window.
     const idleMs = site.sessionIdleMs ?? SESSION_IDLE_MS;
+    const endIdle = () => {
+      clearIdle();
+      queue.push(["status", { phase: "starting", detail: "Session idle — closing" }]);
+      closeInput();
+    };
+    input.end = endIdle;
     const armIdle = () => {
       clearIdle();
-      idleTimer = setTimeout(() => {
-        queue.push(["status", { phase: "starting", detail: "Session idle — closing" }]);
-        closeInput();
-      }, idleMs);
+      idleTimer = setTimeout(endIdle, idleMs);
     };
 
     // A turn completed: summarize git for THIS turn, emit its result frame, then

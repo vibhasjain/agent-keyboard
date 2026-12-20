@@ -508,6 +508,16 @@ export function appendToJob(jobId: string, text: string, turn?: { ask: string; s
   return ok;
 }
 
+/** End a site's (and its sandboxes') sessions resting between turns, so the next
+ *  message starts a fresh CLI with the current MCP config (a new sign-in). */
+export function endIdleSessions(siteKey: string): void {
+  for (const j of registry.values()) {
+    if (!j.idle || TERMINAL.has(j.status) || !j.input || (j.siteId !== siteKey && !j.siteId.startsWith(`${siteKey}--sb-`))) continue;
+    j.input.close();
+    j.input.end?.();
+  }
+}
+
 /**
  * Forcefully stop a running job: publish a terminal 'stopped' error to every
  * tail, then signal the run to abort — which SIGKILLs the CLI child, unblocking

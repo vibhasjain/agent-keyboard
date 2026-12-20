@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { Router } from "express";
 import { DATA_DIR } from "./checkouts.js";
+import { endIdleSessions } from "./jobs.js";
 
 const SECRET = process.env.AK_INTERNAL_SECRET ?? "";
 const PORT = process.env.PORT ?? 8080;
@@ -222,6 +223,7 @@ export function mcpAuthRouter(): Router {
       const t = await tokenRequest(p.client, p.tokenEndpoint, { grant_type: "authorization_code", code: String(req.query.code), redirect_uri: p.redirect, code_verifier: p.verifier, resource: p.resource });
       (db().sites[p.siteKey] ??= {})[p.name] = { ...p.client, url: p.url, resource: p.resource, tokenEndpoint: p.tokenEndpoint, access: t.access_token, refresh: t.refresh_token, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined };
       save();
+      endIdleSessions(p.siteKey); // an open session keeps the MCP list it started with
       console.log(`[mcp-oauth] ${p.siteKey} connected ${p.name}`);
       res.send(page(`Connected to ${esc(p.name)}`, `Taking you back… Its tools work from your next message.<script>setTimeout(() => window.close(), 1500)</script>`, p.back));
     } catch (e) {
