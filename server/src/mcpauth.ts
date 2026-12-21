@@ -12,6 +12,7 @@ import { Readable } from "node:stream";
 import { Router } from "express";
 import { DATA_DIR } from "./checkouts.js";
 import { endIdleSessions } from "./jobs.js";
+import { isOwnerEmail } from "./auth.js";
 
 const SECRET = process.env.AK_INTERNAL_SECRET ?? "";
 const PORT = process.env.PORT ?? 8080;
@@ -19,6 +20,10 @@ const STATE = join(DATA_DIR, "agent-keyboard");
 const FILE = join(STATE, "mcp-oauth.json");
 const KEY = createHash("sha256").update("ak-mcp-oauth\0" + SECRET).digest();
 export const mcpAuthEnabled = !!SECRET;
+
+/** Whose connections a turn sees: owners share the site's; each member has their own, loaded only in their turns. */
+export const mcpBucket = (siteKey: string, sender?: string): string =>
+  !sender || isOwnerEmail(sender) ? siteKey : `${siteKey}~${sender.toLowerCase()}`;
 
 type Client = { clientId: string; clientSecret?: string; authMethod?: string };
 type Conn = Client & { url: string; resource: string; tokenEndpoint: string; access: string; refresh?: string; expiresAt?: number; expired?: boolean };
@@ -116,13 +121,13 @@ async function tokenRequest(c: Client, endpoint: string, params: Record<string, 
 }
 
 // ─── sign-in ────────────────────────────────────────────────────────────────
-type Pending = { siteKey: string; name: string; url: string; resource: string; tokenEndpoint: string; client: Client; verifier: string; redirect: string; back: string; exp: number; siteId: string; page: string; sender?: string };
+type Pending = { siteKey: string; bucket: string; name: string; url: string; resource: string; tokenEndpoint: string; client: Client; verifier: string; redirect: string; back: string; exp: number; siteId: string; page: string; sender?: string };
 const pending = new Map<string, Pending>();
 
 export const validName = (n: string) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(n);
 
 /** Discover, register and return the authorize URL the owner should open. */
-export async function startSignIn(o: { siteKey: string; siteId: string; url: string; name?: string; origin: string; back: string; page: string; sender?: string; clientId?: string; clientSecret?: string }) {
+export async function startSignIn(o: { siteKey: string; bucket: string; siteId: string; url: string; name?: string; origin: string; back: string; page: string; sender?: string; clientId?: string; clientSecret?: string }) {
   const u = new URL(o.url);
   if (u.protocol !== "https:" && !/^(localhost|127\.)/.test(u.hostname)) throw new Error("the MCP URL must be https");
   const name = o.name || u.hostname.replace(/^(www|mcp|api)\./, "").split(".")[0]!.toLowerCase();
@@ -133,7 +138,7 @@ export async function startSignIn(o: { siteKey: string; siteId: string; url: str
   const verifier = b64url(randomBytes(32));
   const state = b64url(randomBytes(24));
   for (const [s, p] of pending) if (p.exp < Date.now()) pending.delete(s);
-  pending.set(state, { siteKey: o.siteKey, name, url: u.href, resource, tokenEndpoint: as.token_endpoint, client, verifier, redirect, back: o.back, exp: Date.now() + 10 * 60_000, siteId: o.siteId, page: o.page, sender: o.sender });
+  pending.set(state, { siteKey: o.siteKey, bucket: o.bucket, name, url: u.href, resource, tokenEndpoint: as.token_endpoint, client, verifier, redirect, back: o.back, exp: Date.now() + 10 * 60_000, siteId: o.siteId, page: o.page, sender: o.sender });
   const a = new URL(as.authorization_endpoint);
   const q: Record<string, string | undefined> = {
     response_type: "code", client_id: client.clientId, redirect_uri: redirect, state, resource, scope,
@@ -184,24 +189,24 @@ async function accessToken(siteKey: string, name: string, force = false): Promis
 const proxyKey = (siteKey: string) => createHmac("sha256", KEY).update("proxy\0" + siteKey).digest("hex");
 
 /** The agent's MCP config for a turn: a file only this site's agent may read, or null. */
-export function mcpOAuthConfig(siteKey: string, siteId: string): string | null {
-  const names = Object.keys(db().sites[siteKey] ?? {});
+export function mcpOAuthConfig(bucket: string, siteId: string): string | null {
+  const names = Object.keys(db().sites[bucket] ?? {});
   if (!mcpAuthEnabled || !names.length) return null;
-  const mcpServers = Object.fromEntries(names.map((n) => [n, { type: "http", url: `http://127.0.0.1:${PORT}/mcp-proxy/${siteKey}/${n}`, headers: { "x-ak-mcp": proxyKey(siteKey) } }]));
+  const mcpServers = Object.fromEntries(names.map((n) => [n, { type: "http", url: `http://127.0.0.1:${PORT}/mcp-proxy/${encodeURIComponent(bucket)}/${n}`, headers: { "x-ak-mcp": proxyKey(bucket) } }]));
   const dir = join(STATE, "sites", siteId);
   mkdirSync(dir, { recursive: true });
-  const file = join(dir, "mcp-oauth.json");
+  const file = join(dir, `mcp-oauth-${createHash("sha256").update(bucket).digest("hex").slice(0, 12)}.json`);
   writeFileSync(file, JSON.stringify({ mcpServers }), { mode: 0o600 });
   return file;
 }
 
-/** One line for the system prompt (owners' turns): how to connect, and what's connected. */
-export function mcpOAuthNote(siteKey: string, siteId: string): string {
+/** One line for the system prompt: how to connect, and what's connected for this sender. */
+export function mcpOAuthNote(bucket: string, siteId: string): string {
   if (!mcpAuthEnabled) return "";
   const base = `http://127.0.0.1:${PORT}/sites/${siteId}/mcp-servers`;
-  const list = listServers(siteKey);
+  const list = listServers(bucket);
   return (
-    ` To connect an OAuth MCP server for the owner (never use Claude Code's own MCP sign-in or \`claude mcp add\` here: its localhost callback can't reach this box), run \`curl -sS -X POST ${base} -H "x-ak-internal: $AK_INTERNAL_SECRET" -H "Content-Type: application/json" -d '{"url":"<https MCP URL>","page":"<path you were sent from>"}'\` (optional "name", or "client_id"/"client_secret" if it says registration isn't supported) and reply with its signInUrl in a \`signin\` block labelled "Sign in to <name>"; after they approve, the server starts your next turn by itself with its tools loaded, so end this turn there. List with GET on that URL, disconnect with DELETE ${base}/<name> (same header).` +
+    ` To connect an OAuth MCP server for the requester (it's theirs: it loads only in their turns, an owner's in owners' turns; never use Claude Code's own MCP sign-in or \`claude mcp add\` here: its localhost callback can't reach this box), run \`curl -sS -X POST ${base} -H "x-ak-internal: $AK_INTERNAL_SECRET" -H "Content-Type: application/json" -d '{"url":"<https MCP URL>","page":"<path you were sent from>"}'\` (optional "name", or "client_id"/"client_secret" if it says registration isn't supported) and reply with its signInUrl in a \`signin\` block labelled "Sign in to <name>"; after they approve, the server starts your next turn by itself with its tools loaded, so end this turn there. List with GET on that URL, disconnect with DELETE ${base}/<name> (same header).` +
     (list.length ? ` Connected MCP servers: ${list.map((s) => s.name + (s.expired ? " (sign-in expired: offer a Reconnect link by running the connect command again)" : "")).join(", ")}.` : "")
   );
 }
@@ -238,10 +243,10 @@ export function mcpAuthRouter(): Router {
     if (req.query.error || !req.query.code) return res.status(400).send(page("Sign-in cancelled", esc(String(req.query.error_description ?? req.query.error ?? "No code came back.")), p.back));
     try {
       const t = await tokenRequest(p.client, p.tokenEndpoint, { grant_type: "authorization_code", code: String(req.query.code), redirect_uri: p.redirect, code_verifier: p.verifier, resource: p.resource });
-      (db().sites[p.siteKey] ??= {})[p.name] = { ...p.client, url: p.url, resource: p.resource, tokenEndpoint: p.tokenEndpoint, access: t.access_token, refresh: t.refresh_token, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined };
+      (db().sites[p.bucket] ??= {})[p.name] = { ...p.client, url: p.url, resource: p.resource, tokenEndpoint: p.tokenEndpoint, access: t.access_token, refresh: t.refresh_token, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined };
       save();
       endIdleSessions(p.siteKey); // an open session keeps the MCP list it started with
-      console.log(`[mcp-oauth] ${p.siteKey} connected ${p.name}`);
+      console.log(`[mcp-oauth] ${p.bucket} connected ${p.name}`);
       if (p.sender) void continueAfterSignIn(p);
       res.send(page(`Connected to ${esc(p.name)}`, `Taking you back… ${p.sender ? "Your agent is continuing." : "Its tools work from your next message."}<script>setTimeout(() => window.close(), 1500)</script>`, p.back));
     } catch (e) {
@@ -266,7 +271,7 @@ export function mcpAuthRouter(): Router {
     }
     const body = req.method === "POST" ? JSON.stringify(req.body) : undefined;
     const send = (tok: string) => fetch(c.url, { method: req.method, headers: { ...headers, authorization: `Bearer ${tok}` }, body, signal: ac.signal });
-    const expired = () => res.status(503).json({ error: `The sign-in to ${name} expired. Ask the owner to reconnect it.` });
+    const expired = () => res.status(503).json({ error: `The sign-in to ${name} expired. Ask whoever connected it to reconnect it.` });
     try {
       let tok = await accessToken(siteKey, name);
       if (!tok) return expired();

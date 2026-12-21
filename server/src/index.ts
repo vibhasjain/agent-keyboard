@@ -48,7 +48,7 @@ import { browserTasksRouter, closeAllBrowserTasks } from "./browser.js";
 import { ringRouter } from "./ring.js";
 import { SECRET_NAME, delOut, getOut, listOut, putOut } from "./secrets.js";
 import { loadHarness, saveSettings } from "./harness.js";
-import { disconnect, listServers, mcpAuthEnabled, mcpAuthRouter, startSignIn, validName } from "./mcpauth.js";
+import { disconnect, listServers, mcpAuthEnabled, mcpAuthRouter, mcpBucket, startSignIn, validName } from "./mcpauth.js";
 import { runChecks, setupRouter } from "./setup.js";
 import { keepTranscripts, seedCodexConfig, seedSkills } from "./skills.js";
 import {
@@ -777,23 +777,25 @@ const lastSender = new Map<string, string>();
 let publicOrigin = "";
 
 /**
- * Spec 22: the agent connects, lists and disconnects OAuth MCP servers for the
- * owner (internal secret; the site's latest message must be an owner's). The
+ * Spec 22: the agent connects, lists and disconnects OAuth MCP servers for whoever
+ * sent the site's latest message (internal secret): owners share the site's, each
+ * member gets their own (mcpBucket). The
  * owner opens the returned signInUrl; /oauth/callback (mcpauth.ts) finishes it.
  */
-function mcpOwner(req: Request, res: Response): { key: string; site: Site; by: string } | null {
+function mcpOwner(req: Request, res: Response): { key: string; bucket: string; site: Site; by: string } | null {
   const site = getSite(req.params.siteId ?? "");
   if (!site) return void res.status(404).json({ error: "unknown site" }), null;
   if (denySite(req, res, site.id)) return null;
   const user = authedUser(req);
   const by = user?.id === "internal" ? lastSender.get(site.id) : user?.email;
   if (!mcpAuthEnabled || site.guest) return void res.status(400).json({ error: "MCP sign-in needs AK_INTERNAL_SECRET and a non-guest site" }), null;
-  if (!by || !isOwnerEmail(by)) return void res.status(403).json({ error: "only the site owner can connect or disconnect MCP servers" }), null;
-  return { key: site.sandboxOf?.id ?? site.id, site, by };
+  if (!by || by === "cron@internal") return void res.status(403).json({ error: "MCP servers are connected for a signed-in person" }), null;
+  const key = site.sandboxOf?.id ?? site.id;
+  return { key, bucket: mcpBucket(key, by), site, by };
 }
 app.get("/sites/:siteId/mcp-servers", authed, (req, res) => {
   const o = mcpOwner(req, res);
-  if (o) res.json({ servers: listServers(o.key) });
+  if (o) res.json({ servers: listServers(o.bucket) });
 });
 app.post("/sites/:siteId/mcp-servers", authed, async (req, res) => {
   const o = mcpOwner(req, res);
@@ -811,7 +813,7 @@ app.post("/sites/:siteId/mcp-servers", authed, async (req, res) => {
   const path = typeof page === "string" && page.startsWith("/") && !page.startsWith("//") ? page : "/";
   try {
     res.json(await startSignIn({
-      siteKey: o.key, siteId: o.site.id, url, name: name as string | undefined, origin, back: `${liveOrigin(undefined, o.site)}${path}`, page: path, sender: o.by,
+      siteKey: o.key, bucket: o.bucket, siteId: o.site.id, url, name: name as string | undefined, origin, back: `${liveOrigin(undefined, o.site)}${path}`, page: path, sender: o.by,
       clientId: typeof client_id === "string" && client_id ? client_id : undefined,
       clientSecret: typeof client_secret === "string" && client_secret ? client_secret : undefined,
     }));
@@ -821,7 +823,7 @@ app.post("/sites/:siteId/mcp-servers", authed, async (req, res) => {
 });
 app.delete("/sites/:siteId/mcp-servers/:name", authed, (req, res) => {
   const o = mcpOwner(req, res);
-  if (o) res.json({ removed: disconnect(o.key, req.params.name ?? "") });
+  if (o) res.json({ removed: disconnect(o.bucket, req.params.name ?? "") });
 });
 
 /**
@@ -1438,8 +1440,9 @@ app.post("/sites/:siteId/jobs/:jobId/messages", authed, async (req, res) => {
   const target = getJob(req.params.jobId ?? "");
   // A session spawned with the Agent Keyboard MCP (an owner's turn) never takes a
   // teammate's message, nor the reverse; same for one spawned with the owner's
-  // secrets (OWNER_ENV). The bar queues it for a fresh session.
-  if (!target || target.siteId !== site.id || target.mcp !== mcpFor(authedUser(req)?.email) || !!target.teammate !== isTeammate(authedUser(req)?.email)) {
+  // secrets (OWNER_ENV), nor (its MCP sign-ins being theirs) another teammate's. The bar queues it for a fresh session.
+  const joiner = authedUser(req)?.email;
+  if (!target || target.siteId !== site.id || target.mcp !== mcpFor(joiner) || !!target.teammate !== isTeammate(joiner) || (target.teammate && target.sender?.toLowerCase() !== joiner?.toLowerCase())) {
     res.status(409).json({ error: "job not accepting messages" });
     return;
   }
