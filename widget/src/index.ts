@@ -242,6 +242,11 @@ function mount(): void {
   // holds the set-a-password form. Otherwise rest as the corner rectangle.
   if (getPendingInvite()) patchUi({ mode: 'expanded' })
   bootRehydrate() // re-attach only if active-job key + stored session exist
+  // Back from a sign-in popup or another tab: the server may have started a turn
+  // (an MCP connected, a teammate, cron) — pick it up (no-op unless idle).
+  const rediscover = () => !document.hidden && void discoverJobs()
+  window.addEventListener('focus', rediscover)
+  document.addEventListener('visibilitychange', rediscover)
   // Arrived from the live bar into a sandbox: sign in, open, and attach to its job.
   void redeemHandoff().then((ok) => {
     if (!ok) return
