@@ -197,10 +197,12 @@ export const tgHtml = (md: string) =>
 /** sendMessage as HTML, falling back to the plain text if Telegram can't parse it. A ```options block becomes tap buttons
  *  (each sends its line back, like the bar's). */
 const sendRich = (chat: number | string, text: string, base?: string) => {
-  const opts: string[] = [];
-  text = text.replace(/```signin[^\n]*\n(\S+)[^`]*```/g, "$1"); // a sign-in block: its bare URL, which Telegram links
+  const opts: string[] = [], links: { text: string; url: string }[] = [];
+  // A sign-in block: a URL button, like the bar's (after the options, whose taps are looked up by row index).
+  text = text.replace(/\n*```signin[^\n]*\n(https:\/\/\S+)(?:\n([^\n`]+))?\n?```/g, (_, url: string, label?: string) => (links.push({ text: (label?.trim() || "Sign in").slice(0, 200), url }), ""));
   text = text.replace(/\n*```options[^\n]*\n([\s\S]*?)\n?```/g, (_, b: string) => (opts.push(...b.split("\n").map((l) => l.trim()).filter(Boolean)), ""));
-  const body = { chat_id: chat, link_preview_options: { is_disabled: true }, ...(opts.length && { reply_markup: { inline_keyboard: opts.slice(0, 20).map((o, i) => [{ text: o.slice(0, 200), callback_data: `o${i}` }]) } }) };
+  const rows = [...opts.slice(0, 20).map((o, i) => [{ text: o.slice(0, 200), callback_data: `o${i}` }]), ...links.map((l) => [l])];
+  const body = { chat_id: chat, link_preview_options: { is_disabled: true }, ...(rows.length && { reply_markup: { inline_keyboard: rows } }) };
   return bot<{ message_id: number }>("sendMessage", { ...body, text: tgHtml(text), parse_mode: "HTML" }, base).catch((e: Error) =>
     /can't parse/i.test(e.message) ? bot<{ message_id: number }>("sendMessage", { ...body, text }, base) : Promise.reject(e), // not after a timeout: it may have sent
   );
