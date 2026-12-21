@@ -144,6 +144,7 @@ export async function exportPreview(site: Site, owner: boolean): Promise<{ summa
     ...(settings.webhooks?.length ? ["- if you don't bring keys: webhook receivers get a new signing secret"] : []),
     ...(mcps.length ? [`- sign in again to the connected MCP servers (${mcps.join(", ")})`] : []),
     ...(members.length ? [`- invite these people again: ${members.join(", ")}`] : []),
+    ...(env.includes("TS_EXIT_NODE") || (await execFileP("grep", ["-rqsF", "--exclude-dir=.git", "--exclude-dir=node_modules", "-e", "127.0.0.1:1055", co, memoryDir(site.id)]).then(() => true, () => false)) ? ["- the home connection (spec 44): the new site joins Tailscale as a new computer, so make a fresh auth key if the old one was single-use, then ask its bar to \"set up my home connection\""] : []),
     ...(site.branch !== "main" ? [`- check the new site pushes to "${site.branch}" (it's carried over; the host must still deploy from it)`] : []),
   ];
   if (lines.at(-1) === "You'll redo:") lines.push("- nothing");

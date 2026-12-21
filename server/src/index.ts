@@ -2061,16 +2061,26 @@ const httpServer = app.listen(port, () => {
   } else {
     console.log(`agent-keyboard: AK_FORK_REPO unset — "update yourself" is off; set it to your fork (owner/agent-keyboard) to enable it`);
   }
-  startTailscale();
+  void startTailscale();
 });
 // LinkedIn-only residential egress (see tailscale-up.sh): bring up the
 // userspace tailscaled + exit node in the background. Best-effort — the script
 // no-ops without TS_AUTHKEY, and a failure only means the LinkedIn browsers'
-// fail-closed egress gate stays red; it never blocks serving.
-function startTailscale(): void {
-  const script = process.env.TAILSCALE_UP ?? "/app/tailscale-up.sh";
-  if (!existsSync(script)) return;
-  const child = spawn("sh", [script], { stdio: ["ignore", "pipe", "pipe"] });
+// fail-closed egress gate stays red; it never blocks serving. The server env
+// (self-hosted) wins; else a site's own keys, set when its owner asked for a
+// home connection (spec 44, e.g. on a Sprite).
+async function startTailscale(): Promise<void> {
+  const script = process.env.TAILSCALE_UP ?? ["/app/tailscale-up.sh", join(dirname(fileURLToPath(import.meta.url)), "../tailscale-up.sh")].find(existsSync);
+  if (!script || !existsSync(script)) return;
+  let env = process.env;
+  if (!env.TS_EXIT_NODE) {
+    for (const s of SITES) {
+      const e = (await loadHarness(s.id).catch(() => null))?.env;
+      if (e?.TS_EXIT_NODE) { env = { ...env, TS_EXIT_NODE: e.TS_EXIT_NODE, ...(e.TS_AUTHKEY ? { TS_AUTHKEY: e.TS_AUTHKEY } : {}) }; break; }
+    }
+  }
+  if (!env.TS_EXIT_NODE) return;
+  const child = spawn("sh", [script], { env, stdio: ["ignore", "pipe", "pipe"] });
   const log = (s: Buffer) => s.toString().trim().split("\n").forEach((l) => l && console.log(`[tailscale] ${l}`));
   child.stdout.on("data", log);
   child.stderr.on("data", log);

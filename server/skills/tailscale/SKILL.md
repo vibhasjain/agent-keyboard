@@ -9,16 +9,32 @@ This machine's direct IP is a Fly datacenter address (`hosting=true`); LinkedIn,
 and others score it as bot traffic. The server runs a dedicated userspace `tailscaled` at boot,
 joined to the owner's tailnet and pinned to the owner's office iPad as **exit node**, so traffic
 sent through it leaves from a residential Verizon IP. You don't join, log in, or configure
-anything — it is already up. Everything you need:
+anything — it is already up (on a hosted site it is up once the owner sets up a home connection,
+below). Everything you need:
 
 | What | Value |
 |---|---|
 | SOCKS5 proxy | `socks5://127.0.0.1:1055` (use `--socks5-hostname` in curl; Playwright `proxy: { server: 'socks5://127.0.0.1:1055' }`) |
 | HTTP proxy | `http://127.0.0.1:1056` |
 | Exit node | `ipad-pro-12-9-6th-gen-wifi` = `$TS_EXIT_NODE` (a Tailscale IP) |
-| Control socket | `/data/tailscale-linkedin/tailscaled.sock` (`tailscale --socket=… status`) |
-| Daemon log | `/data/tailscale-linkedin/tailscaled.log` |
-| Supervisor | `sh /app/tailscale-up.sh` — idempotent; restarts a dead daemon, re-pins the exit node (`TS_AUTHKEY` is a server secret, only needed for a first join, already done) |
+| Control socket | `$HOME/tailscale-linkedin/tailscaled.sock` (`tailscale --socket=… status`) |
+| Daemon log | `$HOME/tailscale-linkedin/tailscaled.log` |
+| Supervisor | `sh /app/tailscale-up.sh` (hosted: `sh ~/agent-keyboard/server/tailscale-up.sh`) — idempotent; restarts a dead daemon, re-pins the exit node (`TS_AUTHKEY` only matters for a first join). Any failure stops the proxy (fail closed). |
+
+## Home connection on a hosted site (spec 44)
+When the owner asks to "set up my home connection" (or a move's dry run said the site needs one):
+1. Tell them: install Tailscale on a computer that stays on at home, turn on "Run as exit node" and
+   approve it in the Tailscale admin console (Machines → … → Edit route settings → Use as exit node), then make an auth key
+   (Settings → Keys → Generate auth key; reusable is fine).
+2. Ask for the key with a `secret TS_AUTHKEY` card (never in the chat), and for the exit computer's
+   Tailscale IP (`100.x.y.z`, shown in the admin console). Save the IP as `"TS_EXIT_NODE"` in your
+   settings.json `"env"` (the server reads both from there at boot).
+3. In the same turn, run the supervisor with them, e.g.
+   `TS_AUTHKEY=$(jq -r .env.TS_AUTHKEY <settings.json>) TS_EXIT_NODE=100.x.y.z sh ~/agent-keyboard/server/tailscale-up.sh`
+   (it downloads Tailscale the first time). Its last line shows `direct=… via=…`. Reply
+   "Home connection on, through <computer> (<via ip>)" or, if it failed, what the log says.
+4. "Turn off my home connection": `sh …/tailscale-up.sh down` (logs out, stops it), then remove
+   `TS_EXIT_NODE` and `TS_AUTHKEY` from `"env"`.
 
 ## Default policy (owner, 2026-09-04)
 1. **Every browser session against a real site goes through the tunnel by default** — LinkedIn,
@@ -49,7 +65,7 @@ const ctx = await chromium.launchPersistentContext(PROFILE_DIR, {
 ```
 ```sh
 # health
-tailscale --socket=/data/tailscale-linkedin/tailscaled.sock status | head -3
+tailscale --socket=$HOME/tailscale-linkedin/tailscaled.sock status | head -3
 curl -s --socks5-hostname 127.0.0.1:1055 https://api.ipify.org; echo   # residential IP
 curl -s https://api.ipify.org; echo                                     # direct (datacenter) IP
 ```
