@@ -185,7 +185,7 @@ export async function streamExport(site: Site, grant: ExportGrant, publicKey: st
 
     await writeFile(join(dir, "summary.md"), await summaryOf(site.id));
     const preview = site.sandbox?.preview?.replace(/\{domain\}/g, site.domain);
-    await writeFile(join(dir, "manifest.json"), JSON.stringify({ siteId: site.id, checkout: checkoutPath(site.id), memoryDir: memoryDir(site.id), domain: site.domain, origins: originsOf(site), sandboxPreview: preview, exportedAt: new Date().toISOString() }));
+    await writeFile(join(dir, "manifest.json"), JSON.stringify({ siteId: site.id, checkout: checkoutPath(site.id), memoryDir: memoryDir(site.id), domain: site.domain, origins: originsOf(site), sandboxPreview: preview, sessionScope: site.sessionScope, exportedAt: new Date().toISOString() }));
 
     res.setHeader("Content-Type", "application/gzip");
     res.setHeader("Content-Disposition", `attachment; filename="${site.id}-export.tar.gz"`);
@@ -219,6 +219,7 @@ export interface ImportResult {
   domain?: string; // the old site's domain, origins and sandbox preview pattern, for the control plane to offer
   origins: string[];
   sandboxPreview?: string;
+  sessionScope?: "page"; // one conversation per page, for the control plane to set on the new site
   notesOnly: boolean;
   sandboxes: string[];
 }
@@ -291,6 +292,7 @@ export async function importFrom(into: Site, origin: string, site: string, auth:
     result.domain = typeof manifest.domain === "string" ? manifest.domain : undefined;
     result.origins = Array.isArray(manifest.origins) ? manifest.origins.filter((o: unknown) => typeof o === "string" && /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(o)) : [];
     result.sandboxPreview = typeof manifest.sandboxPreview === "string" && /^https:\/\/\S*\{branch\}/.test(manifest.sandboxPreview) ? manifest.sandboxPreview : undefined;
+    if (manifest.sessionScope === "page") result.sessionScope = "page";
 
     // The agent's working files: added under .tmp/, never overwriting what's there.
     if (existsSync(join(x, "work"))) {
