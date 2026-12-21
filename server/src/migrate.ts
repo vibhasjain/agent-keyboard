@@ -14,7 +14,9 @@ import { join } from "node:path";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import type { Response } from "express";
-import { CLAUDE_HOME, conversationIdFor } from "./claude.js";
+import { CLAUDE_HOME, conversationIdFor, PERSONAL_ENV } from "./claude.js";
+import { isOwnerEmail, siteMembers } from "./auth.js";
+import { listServers } from "./mcpauth.js";
 import { checkoutPath, ensureCheckout, git } from "./checkouts.js";
 import { readConversation } from "./conversation.js";
 import { saveSettings, settingsPathFor } from "./harness.js";
@@ -26,7 +28,16 @@ import { SITES, type Site } from "./sites.js";
 
 const execFileP = promisify(execFile);
 const MAX_BYTES = 200 * 1024 * 1024;
-const SETTINGS_KEYS = ["model", "effort", "maxBudgetUsd", "maxContextTokens", "idleRotateMinutes", "idleRotateMinTokens", "turnMaxContextTokens", "cron", "pages"];
+const SETTINGS_KEYS = ["model", "effort", "maxBudgetUsd", "maxContextTokens", "idleRotateMinutes", "idleRotateMinTokens", "turnMaxContextTokens", "cron", "pages", "permissionMode", "webhooks", "sandbox"];
+/** The server-wide keys an owner's non-guest site's agent gets (Gmail, Calendar, …): set on this instance, not in the site's env.
+ *  They move with "bring your keys" (spec 33 gap 1); the instance's own AK_* secrets never do. */
+async function serverKeys(siteId: string): Promise<string[]> {
+  const where = [checkoutPath(siteId), memoryDir(siteId), join(CLAUDE_HOME, ".claude", "skills")]; // only the ones this site's code, memory or skills name
+  const used = async (k: string) => execFileP("grep", ["-rqsF", "--exclude-dir=.git", "--exclude-dir=node_modules", "-e", k, ...where]).then(() => true, () => false);
+  const set = PERSONAL_ENV.filter((k) => !k.startsWith("AK_") && process.env[k]);
+  const hits = await Promise.all(set.map(used));
+  return set.filter((_, i) => hits[i]);
+}
 const TOP = new Set(["notes", "memory", "skills", "settings.json", "summary.md", "manifest.json", "sandboxes", "notes-archive", "env.enc", "work"]);
 const WORK_MAX = 50 * 1024 * 1024; // the agent's .tmp/ working files, opt-in
 const WORK_SKIP = new Set(["notes", "notes-archive", "uploads", "outputs"]); // top-level .tmp/ dirs that move another way, or not at all
@@ -108,7 +119,8 @@ const mb = (n: number) => (n < 1048576 ? `${Math.ceil(n / 1024)} KB` : `${Math.r
 export async function exportPreview(site: Site, owner: boolean): Promise<{ summary: string; opts: { key: "keys" | "files"; ask: string }[] }> {
   const co = checkoutPath(site.id), tmp = join(co, ".tmp");
   const settings = await readFile(settingsPathFor(site.id), "utf8").then(JSON.parse).catch(() => ({}));
-  const env = Object.keys(settings.env ?? {}), set = SETTINGS_KEYS.filter((k) => settings[k] !== undefined);
+  const env = [...new Set([...Object.keys(settings.env ?? {}), ...(owner && !site.guest ? await serverKeys(site.id) : [])])], set = SETTINGS_KEYS.filter((k) => settings[k] !== undefined);
+  const members = (await siteMembers(site.id)).filter((e) => !isOwnerEmail(e)), mcps = listServers(site.id).map((m) => m.name);
   const bundled = new Set(await readdir(SKILLS_SRC).catch(() => [] as string[]));
   const skills = owner && !site.guest ? (await readdir(join(CLAUDE_HOME, ".claude", "skills")).catch(() => [] as string[])).filter((n) => !bundled.has(n) && !n.startsWith(".")) : [];
   const sandboxes = (await listSandboxes(site.id)).map((s) => s.name);
@@ -128,8 +140,13 @@ export async function exportPreview(site: Site, owner: boolean): Promise<{ summa
     "- the full chat (only the summary moves); uploads, outputs and git checkouts in .tmp/",
     ...(owner && !site.guest ? [] : ["- runtime skills (only the instance's owner can move those)"]),
     "You'll redo:",
-    env.length ? `- if you don't bring keys: paste ${env.join(", ")} again` : "- nothing",
+    ...(env.length ? [`- if you don't bring keys: paste ${env.join(", ")} again`] : []),
+    ...(settings.webhooks?.length ? ["- if you don't bring keys: webhook receivers get a new signing secret"] : []),
+    ...(mcps.length ? [`- sign in again to the connected MCP servers (${mcps.join(", ")})`] : []),
+    ...(members.length ? [`- invite these people again: ${members.join(", ")}`] : []),
+    ...(site.branch !== "main" ? [`- check the new site pushes to "${site.branch}" (it's carried over; the host must still deploy from it)`] : []),
   ];
+  if (lines.at(-1) === "You'll redo:") lines.push("- nothing");
   const opts: { key: "keys" | "files"; ask: string }[] = [];
   if (env.length && allowed) opts.push({ key: "keys", ask: `Also bring your keys (${env.join(", ")})? They're sealed so only the new server can read them.` });
   if (work.files.length && allowed) opts.push({ key: "files", ask: `Also bring the agent's ${work.files.length} working files (${mb(work.bytes)} of .tmp/)?` });
@@ -168,10 +185,13 @@ export async function streamExport(site: Site, grant: ExportGrant, publicKey: st
 
     const settings = await readFile(settingsPathFor(site.id), "utf8").then(JSON.parse).catch(() => ({}));
     const out: Record<string, unknown> = Object.fromEntries(SETTINGS_KEYS.filter((k) => settings[k] !== undefined).map((k) => [k, settings[k]]));
-    out.envNames = Object.keys(settings.env ?? {});
+    // Webhook signing secrets are keys: without the opt-in the new server makes new ones on the first event.
+    if (Array.isArray(out.webhooks) && !grant.keys) out.webhooks = (out.webhooks as Record<string, unknown>[]).map(({ secret: _, ...h }) => h);
+    const env: Record<string, string> = { ...(grant.skills ? Object.fromEntries((await serverKeys(site.id)).map((k) => [k, process.env[k]!])) : {}), ...(settings.env ?? {}) }; // grant.skills = an owner, non-guest site
+    out.envNames = Object.keys(env);
     await writeFile(join(dir, "settings.json"), JSON.stringify(out, null, 2));
     // The values only with the owner's opt-in, and only sealed to the importer's key: never plain in the tarball.
-    if (grant.keys && publicKey && Object.keys(settings.env ?? {}).length) await writeFile(join(dir, "env.enc"), seal(JSON.stringify(settings.env), publicKey));
+    if (grant.keys && publicKey && Object.keys(env).length) await writeFile(join(dir, "env.enc"), seal(JSON.stringify(env), publicKey));
 
     const tmp = join(checkoutPath(site.id), ".tmp");
     if (grant.files && existsSync(tmp)) await copyWork(tmp, join(dir, "work"));
@@ -185,7 +205,7 @@ export async function streamExport(site: Site, grant: ExportGrant, publicKey: st
 
     await writeFile(join(dir, "summary.md"), await summaryOf(site.id));
     const preview = site.sandbox?.preview?.replace(/\{domain\}/g, site.domain);
-    await writeFile(join(dir, "manifest.json"), JSON.stringify({ siteId: site.id, checkout: checkoutPath(site.id), memoryDir: memoryDir(site.id), domain: site.domain, origins: originsOf(site), sandboxPreview: preview, sessionScope: site.sessionScope, exportedAt: new Date().toISOString() }));
+    await writeFile(join(dir, "manifest.json"), JSON.stringify({ siteId: site.id, checkout: checkoutPath(site.id), memoryDir: memoryDir(site.id), domain: site.domain, origins: originsOf(site), sandboxPreview: preview, sessionScope: site.sessionScope, branch: site.branch, exportedAt: new Date().toISOString() }));
 
     res.setHeader("Content-Type", "application/gzip");
     res.setHeader("Content-Disposition", `attachment; filename="${site.id}-export.tar.gz"`);
@@ -220,6 +240,7 @@ export interface ImportResult {
   origins: string[];
   sandboxPreview?: string;
   sessionScope?: "page"; // one conversation per page, for the control plane to set on the new site
+  branch?: string; // the branch the old site deployed from, for the control plane to set on the new site
   notesOnly: boolean;
   sandboxes: string[];
 }
@@ -293,6 +314,7 @@ export async function importFrom(into: Site, origin: string, site: string, auth:
     result.origins = Array.isArray(manifest.origins) ? manifest.origins.filter((o: unknown) => typeof o === "string" && /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(o)) : [];
     result.sandboxPreview = typeof manifest.sandboxPreview === "string" && /^https:\/\/\S*\{branch\}/.test(manifest.sandboxPreview) ? manifest.sandboxPreview : undefined;
     if (manifest.sessionScope === "page") result.sessionScope = "page";
+    if (typeof manifest.branch === "string" && /^[\w./-]{1,100}$/.test(manifest.branch) && !manifest.branch.includes("..")) result.branch = manifest.branch;
 
     // The agent's working files: added under .tmp/, never overwriting what's there.
     if (existsSync(join(x, "work"))) {
