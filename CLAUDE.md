@@ -109,7 +109,7 @@ owner's site ──<script src="…/widget.js" data-site="mysite">──┐
   `result{reply,git,…}` · `error`. Full spec lives in `widget/README.md`.
 - **MCP sign-in** (spec 22) — `server/src/mcpauth.ts`: the agent connects an OAuth MCP server for the owner via
   `POST /sites/:id/mcp-servers` (internal secret; latest sender must be an owner) and posts the returned sign-in link; the
-  server's own `GET /oauth/callback` stores the tokens (AES-GCM, `/data/agent-keyboard/mcp-oauth.json`), and owners'
+  server's own `GET /oauth/callback` stores the tokens (AES-GCM, `/data/agent-keyboard/mcp-oauth.json`), ends the site's idle sessions and starts the next turn itself (same page and sender, an `[Agent Keyboard] <name> is connected` message) so the agent finishes the job without a "done", and owners'
   turns get the servers through a local proxy `/mcp-proxy/<site>/<name>` that adds and refreshes the bearer.
 - **Keys in and out of the bar** (spec 37, `server/src/secrets.ts`) — tokens never go through the chat. A reply's fenced
   `secret NAME` block becomes a password card: `POST /sites/:id/secrets` (a signed-in person, owner-only on guest sites) writes

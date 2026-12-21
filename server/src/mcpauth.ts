@@ -116,13 +116,13 @@ async function tokenRequest(c: Client, endpoint: string, params: Record<string, 
 }
 
 // ─── sign-in ────────────────────────────────────────────────────────────────
-type Pending = { siteKey: string; name: string; url: string; resource: string; tokenEndpoint: string; client: Client; verifier: string; redirect: string; back: string; exp: number };
+type Pending = { siteKey: string; name: string; url: string; resource: string; tokenEndpoint: string; client: Client; verifier: string; redirect: string; back: string; exp: number; siteId: string; page: string; sender?: string };
 const pending = new Map<string, Pending>();
 
 export const validName = (n: string) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(n);
 
 /** Discover, register and return the authorize URL the owner should open. */
-export async function startSignIn(o: { siteKey: string; siteId: string; url: string; name?: string; origin: string; back: string; clientId?: string; clientSecret?: string }) {
+export async function startSignIn(o: { siteKey: string; siteId: string; url: string; name?: string; origin: string; back: string; page: string; sender?: string; clientId?: string; clientSecret?: string }) {
   const u = new URL(o.url);
   if (u.protocol !== "https:" && !/^(localhost|127\.)/.test(u.hostname)) throw new Error("the MCP URL must be https");
   const name = o.name || u.hostname.replace(/^(www|mcp|api)\./, "").split(".")[0]!.toLowerCase();
@@ -133,7 +133,7 @@ export async function startSignIn(o: { siteKey: string; siteId: string; url: str
   const verifier = b64url(randomBytes(32));
   const state = b64url(randomBytes(24));
   for (const [s, p] of pending) if (p.exp < Date.now()) pending.delete(s);
-  pending.set(state, { siteKey: o.siteKey, name, url: u.href, resource, tokenEndpoint: as.token_endpoint, client, verifier, redirect, back: o.back, exp: Date.now() + 10 * 60_000 });
+  pending.set(state, { siteKey: o.siteKey, name, url: u.href, resource, tokenEndpoint: as.token_endpoint, client, verifier, redirect, back: o.back, exp: Date.now() + 10 * 60_000, siteId: o.siteId, page: o.page, sender: o.sender });
   const a = new URL(as.authorization_endpoint);
   const q: Record<string, string | undefined> = {
     response_type: "code", client_id: client.clientId, redirect_uri: redirect, state, resource, scope,
@@ -201,7 +201,7 @@ export function mcpOAuthNote(siteKey: string, siteId: string): string {
   const base = `http://127.0.0.1:${PORT}/sites/${siteId}/mcp-servers`;
   const list = listServers(siteKey);
   return (
-    ` To connect an OAuth MCP server for the owner (never use Claude Code's own MCP sign-in or \`claude mcp add\` here: its localhost callback can't reach this box), run \`curl -sS -X POST ${base} -H "x-ak-internal: $AK_INTERNAL_SECRET" -H "Content-Type: application/json" -d '{"url":"<https MCP URL>","page":"<path you were sent from>"}'\` (optional "name", or "client_id"/"client_secret" if it says registration isn't supported) and reply with its signInUrl in a \`signin\` block labelled "Sign in to <name>"; after they approve, its tools load from the next message. List with GET on that URL, disconnect with DELETE ${base}/<name> (same header).` +
+    ` To connect an OAuth MCP server for the owner (never use Claude Code's own MCP sign-in or \`claude mcp add\` here: its localhost callback can't reach this box), run \`curl -sS -X POST ${base} -H "x-ak-internal: $AK_INTERNAL_SECRET" -H "Content-Type: application/json" -d '{"url":"<https MCP URL>","page":"<path you were sent from>"}'\` (optional "name", or "client_id"/"client_secret" if it says registration isn't supported) and reply with its signInUrl in a \`signin\` block labelled "Sign in to <name>"; after they approve, the server starts your next turn by itself with its tools loaded, so end this turn there. List with GET on that URL, disconnect with DELETE ${base}/<name> (same header).` +
     (list.length ? ` Connected MCP servers: ${list.map((s) => s.name + (s.expired ? " (sign-in expired: offer a Reconnect link by running the connect command again)" : "")).join(", ")}.` : "")
   );
 }
@@ -209,6 +209,23 @@ export function mcpOAuthNote(siteKey: string, siteId: string): string {
 const page = (title: string, body: string, back?: string) =>
   `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${back ? `<meta http-equiv="refresh" content="2;url=${back.replace(/"/g, "&quot;")}">` : ""}<title>${title}</title><body style="font:16px system-ui;background:#0a0a0a;color:#f5f1ea;display:grid;place-items:center;min-height:90vh;margin:0"><main style="max-width:28em;padding:1.5em;text-align:center"><h1 style="font-weight:500;font-size:1.4em">${title}</h1><p style="color:#b8b2a7">${body}</p></main></body>`;
 const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+
+/** The sign-in's turn has ended with a link; start the next one so the agent finishes the job without a "done" from the owner. */
+async function continueAfterSignIn(p: Pending): Promise<void> {
+  try {
+    const r = await fetch(`http://127.0.0.1:${PORT}/sites/${p.siteId}/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-ak-internal": SECRET },
+      body: JSON.stringify({
+        text: `[Agent Keyboard] ${p.name} is connected and its tools are loaded. Continue the request you connected it for; if there was none, reply with a one-line confirmation.`,
+        page: p.page, sender: p.sender,
+      }),
+    });
+    void r.body?.cancel(); // the response is the job's stream; the job runs on without it
+  } catch (e) {
+    console.error(`[mcp-oauth] couldn't continue ${p.siteId} after ${p.name}`, e);
+  }
+}
 
 export function mcpAuthRouter(): Router {
   const r = Router();
@@ -225,7 +242,8 @@ export function mcpAuthRouter(): Router {
       save();
       endIdleSessions(p.siteKey); // an open session keeps the MCP list it started with
       console.log(`[mcp-oauth] ${p.siteKey} connected ${p.name}`);
-      res.send(page(`Connected to ${esc(p.name)}`, `Taking you back… Its tools work from your next message.<script>setTimeout(() => window.close(), 1500)</script>`, p.back));
+      if (p.sender) void continueAfterSignIn(p);
+      res.send(page(`Connected to ${esc(p.name)}`, `Taking you back… ${p.sender ? "Your agent is continuing." : "Its tools work from your next message."}<script>setTimeout(() => window.close(), 1500)</script>`, p.back));
     } catch (e) {
       res.status(502).send(page("Couldn't finish signing in", esc((e as Error).message), p.back));
     }

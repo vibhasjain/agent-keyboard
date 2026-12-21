@@ -781,7 +781,7 @@ let publicOrigin = "";
  * owner (internal secret; the site's latest message must be an owner's). The
  * owner opens the returned signInUrl; /oauth/callback (mcpauth.ts) finishes it.
  */
-function mcpOwner(req: Request, res: Response): { key: string; site: Site } | null {
+function mcpOwner(req: Request, res: Response): { key: string; site: Site; by: string } | null {
   const site = getSite(req.params.siteId ?? "");
   if (!site) return void res.status(404).json({ error: "unknown site" }), null;
   if (denySite(req, res, site.id)) return null;
@@ -789,7 +789,7 @@ function mcpOwner(req: Request, res: Response): { key: string; site: Site } | nu
   const by = user?.id === "internal" ? lastSender.get(site.id) : user?.email;
   if (!mcpAuthEnabled || site.guest) return void res.status(400).json({ error: "MCP sign-in needs AK_INTERNAL_SECRET and a non-guest site" }), null;
   if (!by || !isOwnerEmail(by)) return void res.status(403).json({ error: "only the site owner can connect or disconnect MCP servers" }), null;
-  return { key: site.sandboxOf?.id ?? site.id, site };
+  return { key: site.sandboxOf?.id ?? site.id, site, by };
 }
 app.get("/sites/:siteId/mcp-servers", authed, (req, res) => {
   const o = mcpOwner(req, res);
@@ -811,7 +811,7 @@ app.post("/sites/:siteId/mcp-servers", authed, async (req, res) => {
   const path = typeof page === "string" && page.startsWith("/") && !page.startsWith("//") ? page : "/";
   try {
     res.json(await startSignIn({
-      siteKey: o.key, siteId: o.site.id, url, name: name as string | undefined, origin, back: `${liveOrigin(undefined, o.site)}${path}`,
+      siteKey: o.key, siteId: o.site.id, url, name: name as string | undefined, origin, back: `${liveOrigin(undefined, o.site)}${path}`, page: path, sender: o.by,
       clientId: typeof client_id === "string" && client_id ? client_id : undefined,
       clientSecret: typeof client_secret === "string" && client_secret ? client_secret : undefined,
     }));
