@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#0a0a0a" />
+<title>Connect any AI to your site · Agent Keyboard</title>
+<meta name="description" content="Ask for changes to your Agent Keyboard site from Muse, Gemini, ChatGPT, Claude or any AI that supports MCP. No API key needed." />
+<link rel="canonical" href="https://agentkeyboard.com/connect" />
+<link rel="icon" type="image/png" sizes="64x64" href="/favicon.png?v=5" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6" />
+<meta property="og:type" content="article" />
+<meta property="og:title" content="Connect any AI to your site" />
+<meta property="og:description" content="Ask for changes to your Agent Keyboard site from Muse, Gemini, ChatGPT, Claude or any AI that supports MCP. No API key needed." />
+<meta property="og:url" content="https://agentkeyboard.com/connect" />
+<meta property="og:image" content="https://agentkeyboard.com/og-twitter-card.jpg?v=6" />
+<meta name="twitter:card" content="summary_large_image" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0a0a0a; --bg-2:#111110; --ink:#f5f1ea; --ink-2:#b8b2a7; --ink-3:#8a847a;
+  --rule:#211f1c; --rule-2:#2a2723; --amber:#ffb86b; --amber-2:#f9a26c; --warm:#e7d3b8;
+  --sans:"Inter",-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,monospace;
+}
+*{ box-sizing:border-box; margin:0; padding:0; }
+html{ -webkit-text-size-adjust:100%; }
+body{
+  min-height:100vh; padding-bottom:calc(96px + env(safe-area-inset-bottom,0px)); /* room for the bar */
+  font-family:var(--sans); font-size:16px; line-height:1.65; color:var(--ink-2); -webkit-font-smoothing:antialiased;
+  background:radial-gradient(ellipse 80% 420px at 50% -60px, rgba(255,184,107,.10), transparent 70%) no-repeat, var(--bg);
+}
+::selection{ background:var(--amber); color:#1a1208; }
+a{ color:var(--amber-2); } a:hover{ color:var(--amber); }
+a:focus-visible, pre:focus-visible{ outline:2px solid var(--amber); outline-offset:3px; border-radius:4px; }
+.wrap{ max-width:704px; margin:0 auto; padding:0 22px; }
+.top{ padding:22px 0 8px; }
+.brand{ display:inline-flex; align-items:center; gap:11px; min-height:44px; color:var(--ink); text-decoration:none; }
+.brand img{ display:block; width:41px; height:auto; }
+.brand b{ font-weight:600; font-size:15px; letter-spacing:.01em; }
+h1{ margin-top:48px; font-weight:500; letter-spacing:-.025em; font-size:clamp(34px,6vw,52px); line-height:1.08; color:var(--ink); text-wrap:balance; }
+h2{ margin:56px 0 14px; font-weight:500; letter-spacing:-.02em; font-size:26px; line-height:1.2; color:var(--ink); }
+h3{ margin:28px 0 6px; font-weight:600; font-size:16px; color:var(--warm); }
+.lede{ margin-top:20px; font-size:18px; }
+p + p, p + pre, pre + p, ul + p{ margin-top:14px; }
+b{ font-weight:600; color:var(--ink); }
+code{ font-family:var(--mono); font-size:.86em; color:var(--amber); overflow-wrap:anywhere; }
+pre{ background:var(--bg-2); border:1px solid var(--rule-2); border-radius:12px; padding:14px 16px; overflow-x:auto; font-size:14.5px; line-height:1.6; }
+pre code{ color:var(--ink); overflow-wrap:normal; }
+.pick{ -webkit-user-select:all; user-select:all; }
+blockquote{ margin:10px 0 20px; padding:12px 16px; background:var(--bg-2); border:1px solid var(--rule); border-radius:12px; color:var(--ink); }
+ul, ol{ padding-left:20px; } li{ margin:10px 0; } li::marker{ color:var(--ink-3); }
+.note{ margin-top:18px; padding:16px 18px; border:1px solid rgba(255,184,107,.4); border-radius:12px; background:rgba(255,184,107,.05); }
+footer{ margin-top:64px; border-top:1px solid var(--rule); padding:28px 0 10px; font-size:13px; color:var(--ink-3); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top"><a class="brand" href="/"><img src="/typewriter-mark.png" width="41" height="22" alt=""><b>Agent Keyboard</b></a></header>
+  <main>
+    <h1>Connect any AI to your site</h1>
+    <p class="lede">Ask for changes to your site from Muse, Gemini, ChatGPT, Claude or any other AI that supports MCP, the standard way to give an AI tools. Your request goes to your site's own agent, which edits the site and publishes, the same as typing in the bar.</p>
+    <p>You need a site hosted with Agent Keyboard (<a href="/start">set one up</a>). You don't need an API key: you sign in with GitHub.</p>
+
+    <h2>1. Add this address</h2>
+    <pre tabindex="0"><code class="pick">https://agentkeyboard.com/mcp</code></pre>
+
+    <h3>Muse</h3>
+    <p>Ask in chat:</p>
+    <blockquote>Create a custom connector for the MCP server at https://agentkeyboard.com/mcp. It uses OAuth sign-in.</blockquote>
+    <p>Then tap <b>Connect</b>. Custom connectors may not be available on every Muse account.</p>
+
+    <h3>Gemini CLI</h3>
+    <p>We haven't tested this one ourselves yet. Add this to <code>~/.gemini/settings.json</code>:</p>
+    <pre tabindex="0"><code>{
+  "mcpServers": {
+    "agent-keyboard": { "httpUrl": "https://agentkeyboard.com/mcp" }
+  }
+}</code></pre>
+    <p>Then start Gemini and run <code>/mcp auth agent-keyboard</code>. Run it on your own computer, because sign-in opens a browser there.</p>
+
+    <h3>Claude</h3>
+    <p>In Claude's settings, open <b>Connectors</b> and add a custom connector with the address. In Claude Code, run:</p>
+    <pre tabindex="0"><code class="pick">claude mcp add --transport http agent-keyboard https://agentkeyboard.com/mcp</code></pre>
+
+    <h3>ChatGPT and other apps</h3>
+    <p>Look for custom connectors or MCP servers in the app's settings. Add the address, and choose OAuth if it asks how to sign in. We haven't tested every app.</p>
+
+    <h2>2. Sign in and approve</h2>
+    <p>Sign in with the GitHub account you use for Agent Keyboard, then choose <b>Allow</b>.</p>
+    <p class="note"><b>Only connect an AI you trust.</b> Access covers your whole account, not one site: it can change, set up and delete sites, and manage their domains and teammates. It can see the names of your saved keys, but not their values.</p>
+
+    <h2>3. Try it</h2>
+    <p>Start with something that changes nothing:</p>
+    <blockquote>List my Agent Keyboard sites.</blockquote>
+    <p>Then ask for a small change:</p>
+    <blockquote>On my-site, change the homepage headline to "Open all winter". Tell me when it's done.</blockquote>
+    <p>If your site uses sandboxes, you can look before it goes live:</p>
+    <blockquote>Ask my-site's agent to build a new pricing page in a sandbox, and give me the preview link.</blockquote>
+    <p>When you're happy with it:</p>
+    <blockquote>Ask that sandbox's agent to publish to live.</blockquote>
+
+    <h2>Good to know</h2>
+    <ul>
+      <li><b>Changes can go live straight away.</b> Ask for a sandbox if you want to review first.</li>
+      <li><b>It's one conversation.</b> Requests from your AI show up in the bar on your site's home page, and your AI can read that conversation.</li>
+      <li><b>Slow replies are normal.</b> Bigger changes take longer than one reply. Ask "is it done yet?" instead of sending the request again.</li>
+      <li><b>To disconnect,</b> remove the Agent Keyboard connector in the app you added it to.</li>
+    </ul>
+
+    <h2>If it doesn't connect</h2>
+    <ul>
+      <li><b>"This connection is not private":</b> don't continue. Turn off Wi-Fi and any VPN, then connect again.</li>
+      <li><b>It asks for an API key:</b> we don't offer keys yet. Use an app that supports OAuth sign-in.</li>
+      <li><b>It lists no sites:</b> you may have signed in with a different GitHub account. Remove the connector and add it again.</li>
+      <li><b>It asks you to sign in again:</b> that happens after about 90 days without use.</li>
+    </ul>
+
+    <h2>For developers and AI agents</h2>
+    <ul>
+      <li><b>Transport:</b> MCP over Streamable HTTP at <code>https://agentkeyboard.com/mcp</code>.</li>
+      <li><b>Auth:</b> OAuth 2.1 with PKCE (S256), public clients, dynamic client registration. Discovery starts at <code>https://agentkeyboard.com/.well-known/oauth-protected-resource</code>. Redirect addresses must be <code>https</code>, or <code>http</code> on localhost. Access tokens last 1 hour and refresh tokens 90 days; each refresh returns a new pair.</li>
+    </ul>
+    <h3>Tools for changing a site</h3>
+    <ul>
+      <li><code>list_sites()</code>: the user's sites and their ids.</li>
+      <li><code>send_message(site, message, photos?, sandbox?)</code>: asks the site's agent for a change. Waits about 20 seconds, then returns the reply or a job id.</li>
+      <li><code>get_reply(site, job)</code>: waits about 20 more seconds. Repeat until the reply arrives.</li>
+      <li><code>read_conversation(site, limit?, sandbox?)</code>: recent messages, including ones still queued.</li>
+      <li><code>list_sandboxes(site)</code>: open sandboxes with their preview links.</li>
+    </ul>
+    <h3>Rules to follow</h3>
+    <ol>
+      <li>Never resend a message because the reply is slow. Call <code>get_reply</code>, or <code>read_conversation</code> if you have no job id.</li>
+      <li>There's no publish tool. To publish a sandbox, send its agent "Publish to live" with <code>send_message</code> and the <code>sandbox</code> name.</li>
+      <li>Get the user's OK before publishing or deleting anything.</li>
+    </ol>
+  </main>
+  <footer><a href="/">agentkeyboard.com</a></footer>
+</div>
+<script src="https://agent-keyboard.fly.dev/widget.js" data-site="halo" data-accent="#ffb86b" data-theme="dark" data-guest-demo defer></script>
+</body>
+</html>
