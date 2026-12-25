@@ -78,7 +78,7 @@ import {
 } from "./jobstore.js";
 import { openSse, startKeepalive, writeFrame } from "./sse.js";
 import { readEvents, setOnHookDisabled, setWebhook } from "./events.js";
-import { telegramDisconnect, telegramLink, telegramManaged, telegramPending, telegramSet, telegramSetBot, telegramStatus, telegramUpdate, webhookSecret } from "./telegram.js";
+import { SECRET_PAGE, telegramDisconnect, telegramInbound, telegramLink, telegramManaged, telegramMember, telegramPending, telegramSet, telegramSetBot, telegramStatus, telegramUpdate, telegramWebAppUser, webhookSecret } from "./telegram.js";
 import { talkPending, talkRouter, type Talk } from "./talk.js";
 import { startBrowserDetection, streamScreen, withBrowserStatus } from "./screen.js";
 
@@ -854,21 +854,47 @@ app.get("/sites/:siteId/secrets", authed, async (req, res) => {
     out: listOut(u.site.id).filter((o) => mayReveal(o, u.email)).map(({ for: _, ...o }) => o),
   });
 });
+/** Save a card's value (from the bar, or Telegram's "Enter NAME" page) for `email`, already checked to be on the site. */
+async function saveSecret(site: Site, email: string, name: unknown, value: unknown): Promise<{ status: number; error?: string }> {
+  if (typeof name !== "string" || !SECRET_NAME.test(name)) return { status: 400, error: "name must be A-Z, 0-9 and _ (starting with a letter)" };
+  if (typeof value !== "string" || !value.trim() || value.length > 8192) return { status: 400, error: "value required (up to 8 KB)" };
+  const id = envSite(site);
+  // The localhost link of an MCP sign-in (spec 22) goes to the login waiting for it, never into the env.
+  const signedIn = await finishPastedSignIn(value, (key) => mcpBucket(key, email), id);
+  if (signedIn !== null) return signedIn ? { status: 200 } : { status: 410, error: "this sign-in link expired or was already used: ask for a new one" };
+  const env = (await loadHarness(id)).env;
+  // Teammates may add a key; replacing one (or removing it, below) can break the agent, so only an owner may.
+  if (name in env && !isOwnerEmail(email)) return { status: 403, error: "only an owner can replace a saved key" };
+  await saveSettings(id, { env: { ...env, [name]: value.trim() } });
+  return { status: 200 };
+}
 app.post("/sites/:siteId/secrets", authed, async (req, res) => {
   const u = secretsUser(req, res);
   if (!u) return;
   const { name, value } = (req.body ?? {}) as Record<string, unknown>;
-  if (typeof name !== "string" || !SECRET_NAME.test(name)) return void res.status(400).json({ error: "name must be A-Z, 0-9 and _ (starting with a letter)" });
-  if (typeof value !== "string" || !value.trim() || value.length > 8192) return void res.status(400).json({ error: "value required (up to 8 KB)" });
-  const id = envSite(u.site);
-  // The localhost link of an MCP sign-in (spec 22) goes to the login waiting for it, never into the env.
-  const signedIn = await finishPastedSignIn(value, (key) => mcpBucket(key, u.email), id);
-  if (signedIn !== null) return void (signedIn ? res.json({ saved: name }) : res.status(410).json({ error: "this sign-in link expired or was already used: ask for a new one" }));
-  const env = (await loadHarness(id)).env;
-  // Teammates may add a key; replacing one (or removing it, below) can break the agent, so only an owner may.
-  if (name in env && !isOwnerEmail(u.email)) return void res.status(403).json({ error: "only an owner can replace a saved key" });
-  await saveSettings(id, { env: { ...env, [name]: value.trim() } });
-  res.json({ saved: name });
+  const { status, error } = await saveSecret(u.site, u.email, name, value);
+  res.status(status).json(error ? { error } : { saved: name });
+});
+// The same card in Telegram: a page opened by the notification's "Enter NAME" button. Who it is comes from Telegram's
+// signature on `initData`; then the agent hears "NAME saved" on the page that asked, as from the bar.
+app.get("/telegram/secret", (_req, res) => void res.type("html").send(SECRET_PAGE));
+app.post("/telegram/secret", async (req, res) => {
+  const { initData, site: siteId, page, name, value } = (req.body ?? {}) as Record<string, unknown>;
+  try {
+    const who = typeof initData === "string" ? await telegramWebAppUser(initData) : null;
+    if (!who) return void res.status(401).json({ error: "Telegram didn't confirm it's you. Close this and tap the button again." });
+    const site = getSite(typeof siteId === "string" ? siteId : "");
+    if (!site) return void res.status(404).json({ error: "that site or sandbox is closed" });
+    if (!(await telegramMember(site.id, who.email)) || (site.guest && !isOwnerEmail(who.email))) return void res.status(403).json({ error: "you can't save keys on this site" });
+    const { status, error } = await saveSecret(site, who.email, name, value);
+    if (error) return void res.status(status).json({ error });
+    const sent = (await telegramInbound(site.id, who.email, `${name} saved`, typeof page === "string" && page.startsWith("/") ? page : "/").catch(() => 502)) === 200;
+    if (sent) await Promise.all([who.say(`→ ${name} saved`), wakeForJob()]);
+    res.json({ saved: name, sent });
+  } catch (e) {
+    console.error(`[telegram] secret: ${(e as Error).message}`);
+    res.status(502).json({ error: "something went wrong, try again" });
+  }
 });
 app.delete("/sites/:siteId/secrets/:name", authed, async (req, res) => {
   const u = secretsUser(req, res);

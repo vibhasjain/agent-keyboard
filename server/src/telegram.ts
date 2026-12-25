@@ -10,7 +10,7 @@
 // (telegramSetBot). Messages then go straight between Telegram and this Sprite. Neither: hidden.
 // Sends are best-effort and never hold up a turn.
 
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
@@ -19,6 +19,7 @@ import { siteMembers } from "./auth.js";
 import { closedReason, getSandbox, joinLink, liveOrigin, parentId } from "./sandboxes.js";
 import { getSite } from "./sites.js";
 import { stageFileUpload, stageUpload } from "./photos.js";
+import { SECRET_NAME } from "./secrets.js";
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN ?? "";
 const CLOUD_KEY = process.env.AK_FEEDBACK_KEY ?? "";
@@ -105,13 +106,14 @@ const load = () =>
 const save = async () => writeDataFile(FILE, JSON.stringify(await load()));
 const codes = new Map<string, { email: string; site: string; exp: number }>(); // single-use /start codes, 10 min
 
+let publicUrl = (process.env.AK_PUBLIC_URL ?? "").replace(/\/$/, ""); // where the "Enter NAME" page opens
 let botName: Promise<string> | null = null;
 /** The bot's username, and its webhook pointed here (once per process). */
 function ensureBot(origin: string): Promise<string> {
   botName ??= (async () => {
     const me = await bot<{ username: string }>("getMe", {});
-    const base = (process.env.AK_PUBLIC_URL || origin).replace(/\/$/, "");
-    await bot("setWebhook", { url: `${base}/telegram/webhook`, secret_token: webhookSecret, allowed_updates: ["message", "callback_query"] });
+    publicUrl ||= origin.replace(/\/$/, "");
+    await bot("setWebhook", { url: `${publicUrl}/telegram/webhook`, secret_token: webhookSecret, allowed_updates: ["message", "callback_query"] });
     return me.username;
   })().catch((e) => {
     botName = null;
@@ -195,11 +197,18 @@ export const tgHtml = (md: string) =>
     })
     .join("");
 /** sendMessage as HTML, falling back to the plain text if Telegram can't parse it. A ```options block becomes tap buttons
- *  (each sends its line back, like the bar's). */
-const sendRich = (chat: number | string, text: string, base?: string) => {
-  const opts: string[] = [], links: { text: string; url: string }[] = [];
+ *  (each sends its line back, like the bar's); a ```secret block a button that opens SECRET_PAGE for `at`. */
+const sendRich = (chat: number | string, text: string, at: Target, base?: string) => {
+  const opts: string[] = [], links: { text: string; url?: string; web_app?: { url: string } }[] = [];
   // A sign-in block: a URL button, like the bar's (after the options, whose taps are looked up by row index).
   text = text.replace(/\n*```signin[^\n]*\n(https:\/\/\S+)(?:\n([^\n`]+))?\n?```/g, (_, url: string, label?: string) => (links.push({ text: (label?.trim() || "Sign in").slice(0, 200), url }), ""));
+  if (publicUrl.startsWith("https://"))
+    text = text.replace(/\n*```secret[^\n]*\n([^\n`]+)(?:\n([^`]*?))?\n?```/g, (block, n: string, hint?: string) => {
+      const name = n.trim();
+      if (!SECRET_NAME.test(name)) return block;
+      const q = new URLSearchParams({ ...at, name, hint: (hint ?? "").trim().slice(0, 300) });
+      return links.push({ text: `Enter ${name}`, web_app: { url: `${publicUrl}/telegram/secret?${q}` } }), "";
+    });
   text = text.replace(/\n*```options[^\n]*\n([\s\S]*?)\n?```/g, (_, b: string) => (opts.push(...b.split("\n").map((l) => l.trim()).filter(Boolean)), ""));
   const rows = [...opts.slice(0, 20).map((o, i) => [{ text: o.slice(0, 200), callback_data: `o${i}` }]), ...links.map((l) => [l])];
   const body = { chat_id: chat, link_preview_options: { is_disabled: true }, ...(rows.length && { reply_markup: { inline_keyboard: rows } }) };
@@ -221,7 +230,7 @@ export async function notify(siteId: string, email: string | undefined, text: st
     if (b?.paused) return;
     const chat = b ? b.owner : s.links[email.toLowerCase()]?.chat; // a Sprite has no links: only own bots
     if (!chat || (!b && !s.links[email.toLowerCase()]!.sites.includes(parentId(siteId)))) return;
-    const m = await retry(() => sendRich(chat, text, b?.api));
+    const m = await retry(() => sendRich(chat, text, { site: siteId, page }, b?.api));
     for (const f of files) {
       // The images the turn showed in the bar (.tmp/outputs/), each as a photo under the message (a GIF as a file, so it keeps moving).
       const gif = /\.gif$/i.test(f);
@@ -430,3 +439,81 @@ export async function telegramUpdate(u: Update, own?: { email: string; bot: Bot 
   else if (replied && !closed) await call("setMessageReaction", { chat_id: chat, message_id: m.message_id, reaction: [{ type: "emoji", emoji: "👀" }] }).catch(() => say("Sent."));
   else await say(`→ ${domain}${closed ? ` (that sandbox ${closed})` : ""}`);
 }
+
+// ─── keys (spec 37's `secret NAME` card, as a Mini App) ───────────────────
+
+/** Telegram's Ed25519 key for Mini App data (core.telegram.org/bots/webapps, "Third-Party Use"). Used instead of the
+ *  bot-token HMAC because a hosted Sprite never has its bots' tokens. The override is for secrets-check. */
+const WEBAPP_KEY = createPublicKey({
+  key: Buffer.from("302a300506032b6570032100" + (process.env.TELEGRAM_WEBAPP_KEY || "e7bf03a2fa4602af4580703d88dda5bb59f32ed8b02a56c187fe7d34caed242d"), "hex"),
+  format: "der",
+  type: "spki",
+});
+const botIds = new Map<string, Promise<number>>(); // a member's own bot (gateway URL) → its id
+function botId(b: Bot): Promise<number> {
+  if (!botIds.has(b.api)) botIds.set(b.api, bot<{ id: number }>("getMe", {}, b.api).then((m) => m.id, (e) => (botIds.delete(b.api), Promise.reject(e))));
+  return botIds.get(b.api)!;
+}
+
+/** Who opened SECRET_PAGE: the email linked to the Telegram user its signed `initData` names, for the bot it was opened from. */
+export async function telegramWebAppUser(initData: string): Promise<{ email: string; say: (t: string) => Promise<unknown> } | null> {
+  const p = new URLSearchParams(initData);
+  let id: unknown;
+  try {
+    id = JSON.parse(p.get("user") ?? "").id;
+  } catch {}
+  const age = Date.now() / 1000 - Number(p.get("auth_date"));
+  if (!Number.isSafeInteger(id) || !(age > -60 && age < 3600)) return null;
+  const fields = [...p].filter(([k]) => k !== "hash" && k !== "signature").map(([k, v]) => `${k}=${v}`).sort().join("\n");
+  const signedFor = (b: string | number) => verify(null, Buffer.from(`${b}:WebAppData\n${fields}`), WEBAPP_KEY, Buffer.from(p.get("signature") ?? "", "base64url"));
+  const s = await load();
+  const as = (email: string, api?: string) => ({ email, say: (text: string) => bot("sendMessage", { chat_id: id, text }, api).catch(() => {}) });
+  for (const [email, b] of Object.entries(s.bots ?? {})) if (b.owner === id && signedFor(await botId(b))) return as(email, b.api);
+  const email = Object.keys(s.links).find((e) => s.links[e]!.chat === id); // a private chat's id is the person's
+  return TOKEN && email && signedFor(TOKEN.split(":")[0]!) ? as(email) : null;
+}
+export const telegramMember = member;
+
+/** What the "Enter NAME" button opens inside Telegram: a password field that posts to /telegram/secret, never the chat. */
+export const SECRET_PAGE = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>Enter a key</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  body{margin:0;padding:24px 20px;background:var(--tg-theme-bg-color,#0a0a0a);color:var(--tg-theme-text-color,#f5f1ea);font:16px/1.5 system-ui,sans-serif}
+  label{display:block;font:600 16px ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+  p{margin:6px 0 0;font-size:14px;overflow-wrap:anywhere}
+  input{width:100%;box-sizing:border-box;margin-top:16px;padding:12px;font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:8px}
+  button{width:100%;min-height:48px;margin-top:12px;border:0;border-radius:8px;font:600 16px system-ui,sans-serif;background:var(--tg-theme-button-color,#ffb86b);color:var(--tg-theme-button-text-color,#141310)}
+  button:disabled{opacity:.6}
+</style></head>
+<body><form id="f">
+  <label for="v" id="n"></label><p id="h"></p>
+  <input id="v" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="8192" aria-describedby="h" required autofocus>
+  <button id="b">Save</button>
+  <p id="m" role="status">Goes straight to your site's server, not into this chat.</p>
+</form>
+<script>
+  const $ = (id) => document.getElementById(id), q = new URLSearchParams(location.search), tg = window.Telegram?.WebApp;
+  $("n").textContent = q.get("name");
+  $("h").textContent = q.get("hint");
+  tg?.ready();
+  if (!tg?.initData) { $("m").textContent = "Open this from the button in Telegram."; $("b").disabled = true; }
+  $("f").onsubmit = async (e) => {
+    e.preventDefault();
+    $("b").disabled = true;
+    $("m").textContent = "Saving…";
+    try {
+      const r = await fetch("/telegram/secret", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ initData: tg.initData, site: q.get("site"), page: q.get("page"), name: q.get("name"), value: $("v").value }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "error " + r.status);
+      $("v").value = "";
+      $("m").textContent = j.sent ? "Saved." : "Saved, but the agent wasn't told. Send it a message.";
+      if (j.sent) setTimeout(() => tg.close(), 800);
+    } catch (err) {
+      $("m").textContent = "Not saved: " + err.message;
+      $("b").disabled = false;
+    }
+  };
+</script></body></html>`;

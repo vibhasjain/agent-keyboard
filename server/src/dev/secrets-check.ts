@@ -1,6 +1,7 @@
 // Spec 37: keys in and out of the bar. Real routes, a stubbed Supabase /auth/v1/user.
 //   node --import tsx src/dev/secrets-check.ts
 import assert from "node:assert/strict";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -20,12 +21,24 @@ process.env.SITES = JSON.stringify([
 ]);
 // Booting the server must not touch this box's real bot, tailnet, skills or config.
 process.env.HOME = dir;
-for (const k of ["TELEGRAM_BOT_TOKEN", "TS_AUTHKEY", "AK_FEEDBACK_KEY", "AK_FEEDBACK_INBOX_SECRET", "CODEX_HOME"]) delete process.env[k];
+for (const k of ["TS_AUTHKEY", "AK_FEEDBACK_KEY", "AK_FEEDBACK_INBOX_SECRET", "CODEX_HOME"]) delete process.env[k];
 mkdirSync(`${dir}/agent-keyboard`, { recursive: true });
+// Telegram: a made-up bot and signing key; its API is stubbed below.
+const tgKey = generateKeyPairSync("ed25519");
+process.env.TELEGRAM_BOT_TOKEN = "42:test";
+process.env.TELEGRAM_WEBAPP_KEY = tgKey.publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("hex");
+process.env.AK_PUBLIC_URL = "https://ak.example.com";
+writeFileSync(`${dir}/agent-keyboard/telegram.json`, JSON.stringify({ links: { "mate@example.com": { chat: 7, sites: ["s", "g"] }, "gone@example.com": { chat: 8, sites: ["s"] } }, msgs: {}, last: {},
+  bots: { "owner@example.com": { api: "https://api.telegram.org/gw", bot: "b", owner: 9, secret: "x" } } }));
+const tgSent: { url: string; body: any }[] = [];
 writeFileSync(`${dir}/agent-keyboard/allowed-emails.json`, JSON.stringify(["mate@example.com"]));
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input);
+  if (url.startsWith("https://api.telegram.org/")) {
+    tgSent.push({ url, body: JSON.parse(String(init?.body)) });
+    return new Response(JSON.stringify({ ok: true, result: { id: 43, username: "b", message_id: tgSent.length } }));
+  }
   if (!url.endsWith("/auth/v1/user")) return realFetch(input, init);
   const auth = new Headers(init?.headers).get("authorization");
   return auth === "Bearer o.w.n"
@@ -97,6 +110,46 @@ assert.equal((await call("/sites/s/secrets/out/TOKEN", { headers: owner })).stat
 // Remove a saved key.
 await call("/sites/s/secrets/API_KEY", { method: "DELETE", headers: owner });
 assert.equal(JSON.parse(readFileSync(join(dir, "agent-keyboard/sites/s/settings.json"), "utf8")).env.API_KEY, undefined);
+
+// Telegram: a secret block becomes a button to the page, which saves only with data Telegram signed for this bot.
+{
+  const { notify } = await import("../telegram.js");
+  await notify("s", "mate@example.com", "Paste it\n\n```secret\nTG_KEY\nFrom <the> dashboard\n```\n\nThen wait", "/p");
+  const m = tgSent.at(-1)!.body;
+  const btn = m.reply_markup.inline_keyboard[0][0];
+  assert.equal(btn.text, "Enter TG_KEY");
+  const u = new URL(btn.web_app.url);
+  assert.deepEqual([u.origin + u.pathname, ...["site", "page", "name", "hint"].map((k) => u.searchParams.get(k))], ["https://ak.example.com/telegram/secret", "s", "/p", "TG_KEY", "From <the> dashboard"]);
+  assert.ok(!m.text.includes("TG_KEY") && m.text.includes("Then wait"));
+  assert.equal((await call("/telegram/secret")).status, 200);
+
+  const data = (id: number, bot = 42, at = Date.now() / 1000) => {
+    const p: Record<string, string> = { auth_date: String(Math.floor(at)), query_id: "q", user: JSON.stringify({ id, first_name: "A&B" }) };
+    const text = `${bot}:WebAppData\n${Object.keys(p).sort().map((k) => `${k}=${p[k]}`).join("\n")}`;
+    return new URLSearchParams({ ...p, hash: "h", signature: sign(null, Buffer.from(text), tgKey.privateKey).toString("base64url") }).toString();
+  };
+  const save = async (initData: unknown, name = "TG_KEY", site = "s", value = "tg-value") =>
+    (await call("/telegram/secret", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initData, site, page: "/p", name, value }) })).status;
+  const env = () => JSON.parse(readFileSync(join(dir, "agent-keyboard/sites/s/settings.json"), "utf8")).env;
+  assert.equal(await save(undefined), 401);
+  assert.equal(await save("user=%7B%22id%22%3A7%7D"), 401, "unsigned");
+  assert.equal(await save(data(7).replace("A%26B", "C")), 401, "tampered");
+  assert.equal(await save(data(7, 41)), 401, "signed for another bot");
+  assert.equal(await save(data(7, 42, Date.now() / 1000 - 7200)), 401, "old");
+  assert.equal(await save(data(99)), 401, "nobody's Telegram");
+  assert.equal(await save(data(8)), 403, "no longer a member");
+  assert.equal(await save(data(7), "TG_KEY", "g"), 403, "a guest site's keys are the owner's");
+  assert.equal(await save(data(7), "TG_KEY", "nope"), 404);
+  assert.equal(await save(data(7), "bad-name"), 400);
+  assert.equal(env().TG_KEY, undefined);
+  assert.equal(await save(data(7)), 200);
+  assert.equal(env().TG_KEY, "tg-value");
+  assert.deepEqual([tgSent.at(-1)!.body.chat_id, tgSent.at(-1)!.body.text], [7, "→ TG_KEY saved"]);
+  assert.equal(await save(data(7), "TG_KEY", "s", "evil"), 403, "a teammate can't replace a key");
+  assert.equal(await save(data(9)), 401, "a member's own bot: signed for ours, not theirs");
+  assert.equal(await save(data(9, 43), "TG_KEY", "s", "new"), 200);
+  assert.equal(env().TG_KEY, "new");
+}
 
 // Nothing but settings.json (in) and the sealed store (out) holds the value.
 const walk = (d: string): string[] => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)]));
