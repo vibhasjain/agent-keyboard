@@ -568,7 +568,7 @@ button::-moz-focus-inner{ border:0; }
 .ak-at{ padding:0 5px 1px; border-radius:6px; border:1px solid; white-space:nowrap; font-size:.95em; }
 .ak-t .ak-t-body a.ak-at{ color:inherit; text-decoration:none; cursor:pointer; }
 .ak-t.queued{ opacity:.5; }
-.ak-t-thumbs{ display:flex; gap:6px; margin:2px 0 8px; }
+.ak-t-thumbs{ display:flex; flex-wrap:wrap; gap:6px; margin:2px 0 8px; }
 .ak-t-thumbs img{ width:56px; height:56px; object-fit:cover; border-radius:6px; border:1px solid var(--ak-rule); display:block; cursor:zoom-in; }
 .ak-lightbox{
   position:fixed; inset:0; z-index:5; background:rgba(0,0,0,.9);
