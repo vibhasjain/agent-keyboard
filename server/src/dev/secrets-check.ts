@@ -123,6 +123,15 @@ assert.equal(JSON.parse(readFileSync(join(dir, "agent-keyboard/sites/s/settings.
   assert.ok(!m.text.includes("TG_KEY") && m.text.includes("Then wait"));
   assert.equal((await call("/telegram/secret")).status, 200);
 
+  // A sign-in block opens our page, which hands the link to the real browser; a very long link stays a plain URL button.
+  const signIn = async (url: string) => (await notify("s", "mate@example.com", `Go\n\n\`\`\`signin\n${url}\nSign in to figma\n\`\`\``, "/p"), tgSent.at(-1)!.body.reply_markup.inline_keyboard[0][0]);
+  const link = "https://www.figma.com/oauth?a=1&redirect_uri=http%3A%2F%2Flocalhost%3A1%2Fcallback";
+  const s = new URL((await signIn(link)).web_app.url);
+  assert.deepEqual([s.pathname, s.searchParams.get("url")], ["/telegram/signin", link]);
+  assert.equal((await call("/telegram/signin")).status, 200);
+  const long = `${link}&s=${"x".repeat(2048)}`;
+  assert.deepEqual(await signIn(long), { text: "Sign in to figma", url: long });
+
   const data = (id: number, bot = 42, at = Date.now() / 1000) => {
     const p: Record<string, string> = { auth_date: String(Math.floor(at)), query_id: "q", user: JSON.stringify({ id, first_name: "A&B" }) };
     const text = `${bot}:WebAppData\n${Object.keys(p).sort().map((k) => `${k}=${p[k]}`).join("\n")}`;

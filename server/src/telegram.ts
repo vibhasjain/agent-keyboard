@@ -200,8 +200,13 @@ export const tgHtml = (md: string) =>
  *  (each sends its line back, like the bar's); a ```secret block a button that opens SECRET_PAGE for `at`. */
 const sendRich = (chat: number | string, text: string, at: Target, base?: string) => {
   const opts: string[] = [], links: { text: string; url?: string; web_app?: { url: string } }[] = [];
-  // A sign-in block: a URL button, like the bar's (after the options, whose taps are looked up by row index).
-  text = text.replace(/\n*```signin[^\n]*\n(https:\/\/\S+)(?:\n([^\n`]+))?\n?```/g, (_, url: string, label?: string) => (links.push({ text: (label?.trim() || "Sign in").slice(0, 200), url }), ""));
+  // A sign-in block: a button (after the options, whose taps are looked up by row index) to SIGNIN_PAGE, which opens the real
+  // browser. A plain URL button opens Telegram's in-app one: no saved logins, and some sign-ins refuse it. It stays the fallback
+  // without a public https address, or for a link so long that Telegram might reject the message.
+  text = text.replace(/\n*```signin[^\n]*\n(https:\/\/\S+)(?:\n([^\n`]+))?\n?```/g, (_, url: string, label?: string) => {
+    const page = `${publicUrl}/telegram/signin?${new URLSearchParams({ url })}`;
+    return links.push({ text: (label?.trim() || "Sign in").slice(0, 200), ...(page.startsWith("https://") && page.length <= 2048 ? { web_app: { url: page } } : { url }) }), "";
+  });
   if (publicUrl.startsWith("https://"))
     text = text.replace(/\n*```secret[^\n]*\n([^\n`]+)(?:\n([^`]*?))?\n?```/g, (block, n: string, hint?: string) => {
       const name = n.trim();
@@ -474,10 +479,10 @@ export async function telegramWebAppUser(initData: string): Promise<{ email: str
 }
 export const telegramMember = member;
 
-/** What the "Enter NAME" button opens inside Telegram: a password field that posts to /telegram/secret, never the chat. */
-export const SECRET_PAGE = `<!doctype html>
+/** The top of both pages a button opens inside Telegram, in the user's Telegram colours. */
+const webAppHead = (title: string) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>Enter a key</title>
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>${title}</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   body{margin:0;padding:24px 20px;background:var(--tg-theme-bg-color,#0a0a0a);color:var(--tg-theme-text-color,#f5f1ea);font:16px/1.5 system-ui,sans-serif}
@@ -486,7 +491,10 @@ export const SECRET_PAGE = `<!doctype html>
   input{width:100%;box-sizing:border-box;margin-top:16px;padding:12px;font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:8px}
   button{width:100%;min-height:48px;margin-top:12px;border:0;border-radius:8px;font:600 16px system-ui,sans-serif;background:var(--tg-theme-button-color,#ffb86b);color:var(--tg-theme-button-text-color,#141310)}
   button:disabled{opacity:.6}
-</style></head>
+</style></head>`;
+
+/** What the "Enter NAME" button opens inside Telegram: a password field that posts to /telegram/secret, never the chat. */
+export const SECRET_PAGE = `${webAppHead("Enter a key")}
 <body><form id="f">
   <label for="v" id="n"></label><p id="h"></p>
   <input id="v" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="8192" aria-describedby="h" required autofocus>
@@ -515,5 +523,23 @@ export const SECRET_PAGE = `<!doctype html>
       $("m").textContent = "Not saved: " + err.message;
       $("b").disabled = false;
     }
+  };
+</script></body></html>`;
+
+/** What a sign-in button opens inside Telegram: one tap to the real browser (`openLink`, which Telegram honours only after a tap). */
+export const SIGNIN_PAGE = `${webAppHead("Sign in")}
+<body>
+  <p id="m" role="status"></p>
+  <button id="b">Open in browser</button>
+<script>
+  const $ = (id) => document.getElementById(id), tg = window.Telegram?.WebApp;
+  let url;
+  try { url = new URL(new URLSearchParams(location.search).get("url")); } catch {}
+  tg?.ready();
+  if (!tg?.initData || url?.protocol !== "https:") { $("m").textContent = "Open this from the button in Telegram."; $("b").disabled = true; }
+  else $("m").textContent = "Sign in at " + url.host + " in your normal browser, then come back to this chat.";
+  $("b").onclick = () => {
+    tg.openLink(url.href);
+    setTimeout(() => tg.close(), 1000);
   };
 </script></body></html>`;

@@ -78,7 +78,7 @@ import {
 } from "./jobstore.js";
 import { openSse, startKeepalive, writeFrame } from "./sse.js";
 import { readEvents, setOnHookDisabled, setWebhook } from "./events.js";
-import { SECRET_PAGE, telegramDisconnect, telegramInbound, telegramLink, telegramManaged, telegramMember, telegramPending, telegramSet, telegramSetBot, telegramStatus, telegramUpdate, telegramWebAppUser, webhookSecret } from "./telegram.js";
+import { SECRET_PAGE, SIGNIN_PAGE, telegramDisconnect, telegramInbound, telegramLink, telegramManaged, telegramMember, telegramPending, telegramSet, telegramSetBot, telegramStatus, telegramUpdate, telegramWebAppUser, webhookSecret } from "./telegram.js";
 import { talkPending, talkRouter, type Talk } from "./talk.js";
 import { startBrowserDetection, streamScreen, withBrowserStatus } from "./screen.js";
 
@@ -878,6 +878,7 @@ app.post("/sites/:siteId/secrets", authed, async (req, res) => {
 // The same card in Telegram: a page opened by the notification's "Enter NAME" button. Who it is comes from Telegram's
 // signature on `initData`; then the agent hears "NAME saved" on the page that asked, as from the bar.
 app.get("/telegram/secret", (_req, res) => void res.type("html").send(SECRET_PAGE));
+app.get("/telegram/signin", (_req, res) => void res.type("html").send(SIGNIN_PAGE));
 app.post("/telegram/secret", async (req, res) => {
   const { initData, site: siteId, page, name, value } = (req.body ?? {}) as Record<string, unknown>;
   try {
