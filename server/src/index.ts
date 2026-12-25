@@ -998,15 +998,43 @@ app.post("/sites/:siteId/feedback", authed, async (req, res) => {
   }
 });
 
+// This hosted site's reports with their status and our latest reply, from the control plane.
+app.get("/sites/:siteId/feedback", authed, async (req, res) => {
+  const key = process.env.AK_FEEDBACK_KEY;
+  if (!key || !getSite(req.params.siteId ?? "") || authedUser(req)?.id !== "internal") return void res.status(404).json({ error: "not available" });
+  try {
+    const r = await fetch(process.env.AK_FEEDBACK_URL || "https://agent-keyboard-cloud.fly.dev/cloud/feedback", { headers: { "x-ak-feedback": key }, signal: AbortSignal.timeout(20_000) });
+    res.status(r.status).type("application/json").send(await r.text());
+  } catch (e) {
+    res.status(502).json({ error: `couldn't reach Agent Keyboard: ${(e as Error).message}` });
+  }
+});
+
 // Spec 23: the control plane delivers a hosted site's report here (shared secret).
 // It only becomes a note in the Feedback folder plus a line in today's daily note:
-// customer text is never run as a prompt.
+// customer text is never run as a prompt. It retries until we answer, so one id is filed once, one delivery at a time
+// (server/tla/Feedback.tla).
+let inbox: Promise<unknown> = Promise.resolve();
 app.post("/sites/:siteId/feedback-inbox", async (req, res) => {
   const want = Buffer.from(process.env.AK_FEEDBACK_INBOX_SECRET ?? ""), got = Buffer.from(req.header("x-ak-feedback") ?? "");
   const site = getSite(req.params.siteId ?? "");
   if (!want.length || got.length !== want.length || !timingSafeEqual(got, want) || !site || site.sandboxOf) return void res.status(404).json({ error: "not found" });
-  const f = (req.body ?? {}) as Record<string, unknown>;
+  const turn = inbox;
+  let done = () => {};
+  inbox = new Promise<void>((ok) => (done = ok));
+  await turn;
+  try {
+    await fileFeedback(site, (req.body ?? {}) as Record<string, unknown>, res);
+  } finally {
+    done();
+  }
+});
+
+async function fileFeedback(site: Site, f: Record<string, unknown>, res: express.Response): Promise<void> {
   const str = (v: unknown, n: number) => (typeof v === "string" ? v : "").slice(0, n);
+  const id = str(f.id, 60);
+  for (const n of (await noteTree(site.id)).flatMap((i) => (typeof i === "string" ? [i] : i.notes)))
+    if (/^fb_\w+$/.test(id) && n.startsWith("Feedback ") && (await readNote(site.id, n))?.includes(`\n- Id: ${id}\n`)) return void res.json({ ok: true, note: n });
   const title = str(f.title, 120).replace(/[^\w ,'()&+-]+/g, " ").replace(/\s+/g, " ").trim() || "report";
   const date = new Date().toISOString().slice(0, 10);
   let name = `Feedback ${date} ${title}`.slice(0, 70).trim();
@@ -1028,7 +1056,7 @@ app.post("/sites/:siteId/feedback-inbox", async (req, res) => {
   const sender = str(f.sender, 200);
   if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sender) && process.env.RESEND_API_KEY)
     feedbackEmail(sender, str(f.id, 60), str(f.title, 120), "We got your report and will look at it. We'll email you again when it's fixed or we've decided on it.").catch((e) => console.error("[feedback] ack email failed", e));
-});
+}
 
 /** Email a feedback requester about their report; the subject and body carry its id for tracking. */
 function feedbackEmail(to: string, id: string, title: string, message: string): Promise<void> {
@@ -1046,14 +1074,14 @@ app.post("/sites/:siteId/feedback-reply", authed, async (req, res) => {
   const field = (k: string) => md?.match(new RegExp(`^- ${k}: (.+)$`, "m"))?.[1]?.trim() ?? "";
   const id = field("Id"), sender = field("Sender"), title = md?.match(/^## (.+)$/m)?.[1]?.trim() ?? "";
   if (!md || !/^fb_\w+$/.test(id) || typeof message !== "string" || !message.trim()) return void res.status(400).json({ error: "a Feedback note (with an Id line) and a message are required" });
-  const text = message.trim().slice(0, 4000);
+  const text = message.trim().slice(0, 4000), status = md.match(/^\*\*Status: (.{0,40})/)?.[1] ?? ""; // the sender sees done / declined / answered
   const out: { id: string; emailed?: string; chat?: boolean; errors: string[] } = { id, errors: [] };
   if (sender.includes("@"))
     await feedbackEmail(sender, id, title, text).then(() => (out.emailed = sender), (e) => out.errors.push(`email: ${(e as Error).message}`));
   const r = await fetch(process.env.AK_FEEDBACK_REPLY_URL || "https://agent-keyboard-cloud.fly.dev/cloud/feedback-reply", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-ak-feedback": process.env.AK_FEEDBACK_INBOX_SECRET ?? "" },
-    body: JSON.stringify({ id, text: `Update on your Agent Keyboard report "${title}" (${id}):\n\n${text}` }),
+    body: JSON.stringify({ id, status: /declined/i.test(status) ? "declined" : /✅|fixed|done|shipped/i.test(status) && !status.includes("🟡") ? "done" : "answered", text: `Update on your Agent Keyboard report "${title}" (${id}):\n\n${text}` }),
     signal: AbortSignal.timeout(90_000),
   }).catch((e: Error) => ({ ok: false, status: e.message, text: async () => "" }));
   if (r.ok) out.chat = true;
