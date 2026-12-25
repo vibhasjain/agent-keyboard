@@ -121,7 +121,7 @@ async function tokenRequest(c: Client, endpoint: string, params: Record<string, 
 }
 
 // ─── sign-in ────────────────────────────────────────────────────────────────
-type Pending = { siteKey: string; bucket: string; name: string; url: string; resource: string; tokenEndpoint: string; client: Client; verifier: string; redirect: string; back: string; exp: number; siteId: string; page: string; sender?: string };
+type Pending = { siteKey: string; bucket: string; name: string; url: string; resource: string; tokenEndpoint: string; client: Client; verifier: string; redirect: string; back: string; exp: number; siteId: string; page: string; sender?: string; done?: Promise<{ status: number; html: string }> };
 const pending = new Map<string, Pending>();
 
 export const validName = (n: string) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(n);
@@ -232,26 +232,31 @@ async function continueAfterSignIn(p: Pending): Promise<void> {
   }
 }
 
+/** Trade the code for tokens, store them and wake the agent; the page to show. Runs once per link. */
+async function finishSignIn(p: Pending, code: string): Promise<{ status: number; html: string }> {
+  try {
+    const t = await tokenRequest(p.client, p.tokenEndpoint, { grant_type: "authorization_code", code, redirect_uri: p.redirect, code_verifier: p.verifier, resource: p.resource });
+    (db().sites[p.bucket] ??= {})[p.name] = { ...p.client, url: p.url, resource: p.resource, tokenEndpoint: p.tokenEndpoint, access: t.access_token, refresh: t.refresh_token, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined };
+    save();
+    endIdleSessions(p.siteKey); // an open session keeps the MCP list it started with
+    console.log(`[mcp-oauth] ${p.bucket} connected ${p.name}`);
+    if (p.sender) void continueAfterSignIn(p);
+    return { status: 200, html: page(`Connected to ${esc(p.name)}`, `Taking you back… ${p.sender ? "Your agent is continuing." : "Its tools work from your next message."}<script>setTimeout(() => window.close(), 1500)</script>`, p.back) };
+  } catch (e) {
+    return { status: 502, html: page("Couldn't finish signing in", esc((e as Error).message), p.back) };
+  }
+}
+
 export function mcpAuthRouter(): Router {
   const r = Router();
   r.get("/oauth/callback", async (req, res) => {
-    const state = String(req.query.state ?? "");
-    const p = pending.get(state);
-    pending.delete(state);
+    const p = pending.get(String(req.query.state ?? ""));
     res.set("Cache-Control", "no-store");
-    if (!p || p.exp < Date.now()) return res.status(400).send(page("Sign-in link expired", "Ask the agent for a new one."));
-    if (req.query.error || !req.query.code) return res.status(400).send(page("Sign-in cancelled", esc(String(req.query.error_description ?? req.query.error ?? "No code came back.")), p.back));
-    try {
-      const t = await tokenRequest(p.client, p.tokenEndpoint, { grant_type: "authorization_code", code: String(req.query.code), redirect_uri: p.redirect, code_verifier: p.verifier, resource: p.resource });
-      (db().sites[p.bucket] ??= {})[p.name] = { ...p.client, url: p.url, resource: p.resource, tokenEndpoint: p.tokenEndpoint, access: t.access_token, refresh: t.refresh_token, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined };
-      save();
-      endIdleSessions(p.siteKey); // an open session keeps the MCP list it started with
-      console.log(`[mcp-oauth] ${p.bucket} connected ${p.name}`);
-      if (p.sender) void continueAfterSignIn(p);
-      res.send(page(`Connected to ${esc(p.name)}`, `Taking you back… ${p.sender ? "Your agent is continuing." : "Its tools work from your next message."}<script>setTimeout(() => window.close(), 1500)</script>`, p.back));
-    } catch (e) {
-      res.status(502).send(page("Couldn't finish signing in", esc((e as Error).message), p.back));
-    }
+    // Phones can load this page twice: every load of a link gets the one sign-in's result (server/tla/SignIn.tla).
+    if (!p || (!p.done && p.exp < Date.now())) return res.status(400).send(page("This sign-in link doesn't work anymore", "If your agent says it's connected, you're all set. If not, ask it for a new link."));
+    if (!p.done && (req.query.error || !req.query.code)) return res.status(400).send(page("Sign-in cancelled", esc(String(req.query.error_description ?? req.query.error ?? "No code came back.")), p.back));
+    const { status, html } = await (p.done ??= finishSignIn(p, String(req.query.code)));
+    res.status(status).send(html);
   });
 
   // The agent's MCP traffic: add the bearer, refresh once on a 401, stream the answer back.
