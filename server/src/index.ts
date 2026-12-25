@@ -79,6 +79,7 @@ import {
 import { openSse, startKeepalive, writeFrame } from "./sse.js";
 import { readEvents, setOnHookDisabled, setWebhook } from "./events.js";
 import { telegramDisconnect, telegramLink, telegramManaged, telegramPending, telegramSet, telegramSetBot, telegramStatus, telegramUpdate, webhookSecret } from "./telegram.js";
+import { talkPending, talkRouter, type Talk } from "./talk.js";
 import { startBrowserDetection, streamScreen, withBrowserStatus } from "./screen.js";
 
 const SERVER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -667,6 +668,7 @@ app.post("/sites/:siteId/messages", authed, async (req, res) => {
     sessionId,
     resumeCount: 0,
     sender: cron ? "cron" : sender,
+    talk: internal ? (body as { talk?: Talk }).talk : undefined,
   });
   await streamJobTail(req, res, job);
 });
@@ -878,7 +880,7 @@ app.delete("/sites/:siteId/secrets/:name", authed, async (req, res) => {
 app.all("/wake", authed, async (req, res) => {
   if (authedUser(req)?.id !== "internal") return void res.status(403).json({ error: "the internal secret only" });
   const r = await wakeCheck(req.method === "POST");
-  res.json({ busy: r.busy || telegramPending() }); // a watched turn's Telegram notice waits 2 min: stay up for it
+  res.json({ busy: r.busy || telegramPending() || talkPending() }); // a Telegram notice waits 2 min, a reply to another site is on its way: stay up
 });
 
 app.post("/sites/:siteId/secrets/out", authed, express.raw({ type: () => true, limit: "8kb" }), (req, res) => {
@@ -1927,9 +1929,15 @@ app.get("/jobs", authed, async (req, res) => {
 /** One job's snapshot (registry first, then DB). */
 app.get("/jobs/:jobId", authed, async (req, res) => {
   const jobId = req.params.jobId ?? "";
-  const snap = jobSnapshot(jobId);
+  let snap = jobSnapshot(jobId);
   if (snap) {
     if (denySite(req, res, snap.site_id)) return;
+    // ?wait=<s, up to 50>: hold the request until the reply is in, so the control plane needn't keep asking (spec 45).
+    const end = Date.now() + Math.min(50, Number(req.query.wait) || 0) * 1000;
+    while (snap && (snap.status === "queued" || snap.status === "running") && typeof snap.result?.reply !== "string" && Date.now() < end && !res.destroyed) {
+      await new Promise((ok) => setTimeout(ok, 500));
+      snap = jobSnapshot(jobId) ?? snap;
+    }
     res.json(snap);
     return;
   }
@@ -1979,6 +1987,7 @@ app.post("/realtime/token", authed, async (_req, res) => {
 // Ring webhook + focus registry (see ring.ts).
 app.use(ringRouter());
 app.use(mcpAuthRouter());
+app.use(talkRouter()); // sites message each other directly (spec 45)
 
 // GET /check: the instance's self-test (see setup.ts). Public, no secrets in it.
 app.use(setupRouter());

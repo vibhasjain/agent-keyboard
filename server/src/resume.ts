@@ -25,6 +25,7 @@ import {
   InputChannel,
 } from "./claude.js";
 import { startJob } from "./jobs.js";
+import type { Talk } from "./talk.js";
 import { closedReason, getSandbox } from "./sandboxes.js";
 
 const PENDING_DIR = join(DATA_DIR, "agent-keyboard", "pending-resume");
@@ -52,6 +53,7 @@ interface ResumeInput {
   resumeCount: number;
   sender: string;
   ask: string;
+  talk?: Talk;
 }
 
 /**
@@ -81,6 +83,7 @@ export function writePendingResume(jobs: ResumeInput[]): void {
         resumeCount: job.resumeCount,
         sender: job.sender,
         ask: job.ask.slice(0, 4000),
+        talk: job.talk,
         at: new Date().toISOString(),
       };
       writeFileSync(join(PENDING_DIR, `${safe(job.siteId)}.json`), JSON.stringify(marker));
@@ -108,6 +111,7 @@ type Marker = {
   resumeCount?: number;
   sender?: string;
   ask?: string;
+  talk?: Talk;
   at?: string;
 };
 
@@ -199,6 +203,7 @@ export async function resumeAfterRedeploy(): Promise<void> {
       // ponytail: lossy page reconstruction; only feeds the "[Sent from]" prompt line
       const page = pageSlug ? `/${pageSlug}` : "/";
       const job = await startJob({
+        talk: marker.talk, // another site may be waiting for this turn's reply
         sender: marker.sender, // so its end still notifies the person whose turn it finishes (Telegram)
         siteId: s.id,
         prompt: CONTINUATION,

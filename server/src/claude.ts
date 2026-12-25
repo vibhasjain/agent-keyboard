@@ -50,6 +50,7 @@ import { rotationReason, shortHandoff, turnWatchdog } from "./session-policy.js"
 import { sessionFilePath, readConversation, readSessionUsage } from "./conversation.js";
 import { toolLabel } from "./tool-label.js";
 import { mcpBucket, mcpOAuthConfig, mcpOAuthNote } from "./mcpauth.js";
+import { talkMcpConfig } from "./talk.js";
 import { readFile } from "node:fs/promises";
 
 // NaN-guarded env int: a malformed value must not become setTimeout(fn, NaN)
@@ -456,7 +457,7 @@ function streamArgs(
     // load user-level settings/skills: ~/.claude/skills on the volume holds the
     // seeded skills (server/skills/) plus anything the agent installs itself.
     "--strict-mcp-config",
-    ...(mcp || oauthMcp ? ["--mcp-config", ...(mcp ? [AK_MCP] : []), ...(oauthMcp ? [oauthMcp] : [])] : []),
+    ...(mcp || oauthMcp ? ["--mcp-config", ...(mcp ? [talkMcpConfig(site.id)] : []), ...(oauthMcp ? [oauthMcp] : [])] : []),
     "--setting-sources",
     "user,project",
     "--append-system-prompt",

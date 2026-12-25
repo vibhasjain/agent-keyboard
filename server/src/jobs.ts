@@ -27,6 +27,7 @@ import { emailReviewers } from "./team.js";
 import { wakeForJob } from "./cron.js";
 import { notifyTurn, telegramTouch } from "./telegram.js";
 import { outputPath } from "./photos.js";
+import { talkTurnEnded, type Talk } from "./talk.js";
 
 const TERMINAL = new Set<JobStatus>(["done", "error", "interrupted"]);
 const DB_THROTTLE_MS = 2_000;
@@ -81,6 +82,13 @@ interface Job {
   ask: string; //    this turn's request and who sent it ("cron" for scheduled runs), for site events
   sender: string; //  "
   turnStart: number; // when this turn began (duration_ms)
+  talk?: Talk; // this turn answers another site's message, or was started by its reply (spec 45); cleared when it ends
+}
+
+function endTalk(job: Job, r: Parameters<typeof talkTurnEnded>[1]): void {
+  const t = job.talk;
+  job.talk = undefined;
+  try { if (t) talkTurnEnded(t, r); } catch (e) { console.error("[talk] turn end", job.jobId, e); }
 }
 
 /** Site events for a finished or failed turn (Notes spec 21). Never throws. */
@@ -89,6 +97,7 @@ function emitTurn(job: Job, failed: boolean): void {
   const watching = job.subscribers.size > 0;
   if (failed) {
     const error = String(job.error?.detail ?? job.error?.kind ?? "failed").slice(0, 500);
+    endTalk(job, { error });
     void emit(job.siteId, "job.failed", { ...base, error }).catch(() => {});
     notifyTurn({ siteId: job.siteId, page: job.page, sender: job.sender, ask: job.ask, error, watching });
     return;
@@ -101,6 +110,7 @@ function emitTurn(job: Job, failed: boolean): void {
     duration_ms: Date.now() - job.turnStart,
   }).catch(() => {});
   const git = r.git as { changed?: boolean; pushed?: boolean; headSha?: string; branch?: string; subject?: string; files?: string[] } | undefined;
+  endTalk(job, { reply: String(r.reply ?? ""), git, images: ((r.images ?? []) as { name: string }[]).map((i) => i.name) });
   const repo = getSite(job.siteId)?.repo ?? "";
   const shipped = git?.changed && git.pushed && git.headSha
     ? { subject: git.subject ?? git.headSha.slice(0, 7), ...(repo.includes("github.com") ? { url: `${repo.replace(/\.git$/, "")}/commit/${git.headSha}` } : {}) }
@@ -349,6 +359,7 @@ async function drain(job: Job, gen: AsyncGenerator<Frame>): Promise<void> {
         emitTurn(job, true);
       }
     }
+    endTalk(job, { error: String(job.error?.detail ?? "it ended without a reply.") }); // stopped by hand: no emitTurn
     closeSubscribers(job);
     job.updatedAt = Date.now();
     await flush(job);
@@ -384,6 +395,7 @@ export async function startJob(opts: {
   sessionId?: string | null;
   resumeCount?: number;
   sender?: string;
+  talk?: Talk;
 }): Promise<Job> {
   const now = Date.now();
   const jobId = `job-${now}${randomBytes(2).toString("hex")}`;
@@ -419,6 +431,7 @@ export async function startJob(opts: {
     ask: opts.prompt,
     sender: opts.sender ?? "",
     turnStart: now,
+    talk: opts.talk,
   };
   registry.set(jobId, job);
   telegramTouch(opts.siteId, opts.sender);
@@ -559,6 +572,12 @@ export function listActive(siteId?: string, pageSlug?: string): JobSnapshot[] {
   return out;
 }
 
+/** The turn a site's agent is working on right now (at most one: the site lock). */
+export const siteTurn = (siteId: string): Job | undefined => [...registry.values()].find((j) => j.siteId === siteId && j.status === "running" && !j.idle);
+/** The queued or running job for a message (`in-<id>`) or a reply (`out-<id>`) between sites. */
+export const talkJob = (key: string): Job | undefined =>
+  [...registry.values()].find((j) => j.talk && !TERMINAL.has(j.status) && (key === `in-${j.talk.in}` || key === `out-${j.talk.out}`));
+
 /** Distinct senders of a site's running turns (spec 37: who a revealed value is for). */
 export function runningSenders(siteId: string): string[] {
   return [...new Set([...registry.values()].filter((j) => j.siteId === siteId && j.status === "running" && j.sender).map((j) => j.sender))];
@@ -589,6 +608,7 @@ export function runningResumeInputs(): {
   resumeCount: number;
   sender: string;
   ask: string;
+  talk?: Talk;
 }[] {
   const out: {
     jobId: string;
@@ -601,6 +621,7 @@ export function runningResumeInputs(): {
     resumeCount: number;
     sender: string;
     ask: string;
+    talk?: Talk;
   }[] = [];
   for (const job of registry.values()) {
     if (job.status !== "running") continue;
@@ -618,6 +639,7 @@ export function runningResumeInputs(): {
       resumeCount: job.resumeCount,
       sender: job.sender,
       ask: job.ask,
+      talk: job.talk,
     });
   }
   return out;
