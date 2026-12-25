@@ -4,7 +4,10 @@
  * its own /oauth/callback, keeps the tokens encrypted on the volume, and gives
  * the agent a local proxy (/mcp-proxy/<site>/<name>) that adds the bearer and
  * refreshes it. The agent never sees a token.
+ * A service that only accepts apps it approved (Figma) refuses that registration; then
+ * the real Claude Code signs in and connects itself (cliSignIn, below).
  */
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
@@ -26,7 +29,7 @@ export const mcpBucket = (siteKey: string, sender?: string): string =>
   !sender || isOwnerEmail(sender) ? siteKey : `${siteKey}~${sender.toLowerCase()}`;
 
 type Client = { clientId: string; clientSecret?: string; authMethod?: string };
-type Conn = Client & { url: string; resource: string; tokenEndpoint: string; access: string; refresh?: string; expiresAt?: number; expired?: boolean };
+type Conn = Client & { url: string; resource: string; tokenEndpoint: string; access: string; refresh?: string; expiresAt?: number; expired?: boolean; /** Claude Code holds this sign-in itself, under this server name. */ cli?: string };
 type Store = { clients: Record<string, Client>; sites: Record<string, Record<string, Conn>> };
 
 // ─── encrypted store ────────────────────────────────────────────────────────
@@ -88,6 +91,7 @@ async function discover(mcpUrl: string) {
   return { as, resource: String(prm?.resource ?? mcpUrl), scope: Array.isArray(prm?.scopes_supported) ? prm.scopes_supported.join(" ") : undefined };
 }
 
+class Refused extends Error {}
 async function register(as: Record<string, any>, redirect: string, siteId: string): Promise<Client> {
   const key = `${as.issuer ?? as.authorization_endpoint} ${redirect}`;
   const cached = db().clients[key];
@@ -100,6 +104,7 @@ async function register(as: Record<string, any>, redirect: string, siteId: strin
     signal: AbortSignal.timeout(15_000),
   });
   const j = (await r.json().catch(() => ({}))) as Record<string, any>;
+  if (r.status === 401 || r.status === 403) throw new Refused(`this service only accepts apps it has approved (${r.status})`);
   if (!r.ok || !j.client_id) throw new Error(`client registration failed (${r.status}${j.error ? `: ${j.error}` : ""})`);
   const c: Client = { clientId: j.client_id, clientSecret: j.client_secret, authMethod: j.token_endpoint_auth_method };
   db().clients[key] = c;
@@ -134,7 +139,13 @@ export async function startSignIn(o: { siteKey: string; bucket: string; siteId: 
   if (!validName(name)) throw new Error("name must be lowercase letters, digits and dashes");
   const { as, resource, scope } = await discover(u.href);
   const redirect = `${o.origin}/oauth/callback`;
-  const client = o.clientId ? { clientId: o.clientId, clientSecret: o.clientSecret } : await register(as, redirect, o.siteId);
+  let client: Client;
+  try {
+    client = o.clientId ? { clientId: o.clientId, clientSecret: o.clientSecret } : await register(as, redirect, o.siteId);
+  } catch (e) {
+    if (!(e instanceof Refused)) throw e;
+    return { name, signInUrl: await cliSignIn(o.siteKey, o.bucket, name, u.href), pasteBack: `${name.toUpperCase().replace(/-/g, "_").replace(/^(?=\d)/, "MCP_").slice(0, 40)}_REDIRECT_LINK` };
+  }
   const verifier = b64url(randomBytes(32));
   const state = b64url(randomBytes(24));
   for (const [s, p] of pending) if (p.exp < Date.now()) pending.delete(s);
@@ -148,12 +159,84 @@ export async function startSignIn(o: { siteKey: string; bucket: string; siteId: 
   return { name, signInUrl: a.href, redirectUri: redirect };
 }
 
+// ─── sign-in by Claude Code itself ──────────────────────────────────────────
+// `claude mcp login` waits on a localhost callback on this box. The person's browser can't reach
+// it, so they paste the link they landed on into a secret card and the server passes it on.
+// Claude Code keeps and refreshes the tokens; the name is unique per person and site, and
+// --strict-mcp-config loads it only in their turns.
+type Login = { siteKey: string; bucket: string; name: string; url: string; cli: string; port: string; child: ChildProcess; exited: Promise<number | null>; done?: Promise<boolean> };
+const logins = new Map<string, Login>(); // OAuth state → the waiting login
+const CLAUDE = process.env.CLAUDE_BIN ?? "claude";
+const cliOpts = () => {
+  const cwd = join(STATE, "mcp-login"); // the "project" these local-scope entries belong to
+  mkdirSync(cwd, { recursive: true });
+  const { PATH, HOME, CLAUDE_CONFIG_DIR } = process.env;
+  return { cwd, env: { PATH, HOME, ...(CLAUDE_CONFIG_DIR ? { CLAUDE_CONFIG_DIR } : {}), TERM: "xterm" } as NodeJS.ProcessEnv };
+};
+const claudeMcp = (...args: string[]) =>
+  new Promise<string | null>((resolve) => execFile(CLAUDE, ["mcp", ...args], { ...cliOpts(), timeout: 30_000 }, (err, out, stderr) => resolve(err ? stderr || out || err.message : null)));
+
+async function cliSignIn(siteKey: string, bucket: string, name: string, url: string): Promise<string> {
+  const cli = `${name}-${createHash("sha256").update(`${bucket}\0${url}`).digest("hex").slice(0, 8)}`;
+  for (const [s, l] of logins) if (l.cli === cli) l.child.kill(), logins.delete(s); // a new link replaces the old one
+  const failed = await claudeMcp("add", "--transport", "http", "--scope", "local", cli, url);
+  if (failed && !/already exists/i.test(failed)) throw new Error("Claude Code couldn't add this server");
+  // The login insists on a terminal: script(1) gives it one. `cli` is [a-z0-9-], so it's safe in the command line.
+  const child = spawn("script", ["-qfec", `"$AK_CLAUDE" mcp login --no-browser ${cli}`, "/dev/null"], { ...cliOpts(), env: { ...cliOpts().env, AK_CLAUDE: CLAUDE }, stdio: ["pipe", "pipe", "ignore"] });
+  const exited = new Promise<number | null>((resolve) => child.on("error", () => resolve(null)).on("close", resolve));
+  const timer = setTimeout(() => child.kill(), 10 * 60_000);
+  const link = await new Promise<URL | null>((resolve) => {
+    let out = "";
+    const give = setTimeout(() => resolve(null), 30_000);
+    void exited.then(() => (clearTimeout(give), resolve(null)));
+    child.stdout!.on("data", (b: Buffer) => {
+      out = (out + b).slice(-20_000);
+      const m = /(https?:\/\/[^\s\x07\x1b]+[?&]state=[^\s\x07\x1b]+)[\s\x07\x1b]/.exec(out);
+      if (m) clearTimeout(give), resolve(new URL(m[1]!));
+    });
+  });
+  const state = link?.searchParams.get("state");
+  const port = /^http:\/\/(?:localhost|127\.0\.0\.1):(\d+)\/callback$/.exec(link?.searchParams.get("redirect_uri") ?? "")?.[1];
+  if (!link || !state || !port) {
+    clearTimeout(timer);
+    child.kill();
+    throw new Error("this service refuses Agent Keyboard, and Claude Code's own sign-in didn't start");
+  }
+  logins.set(state, { siteKey, bucket, name, url, cli, port, child, exited });
+  void exited.then(() => (clearTimeout(timer), setTimeout(() => logins.delete(state), 60_000).unref()));
+  return link.href;
+}
+
+/** A sign-in's localhost link pasted into a secret card: null if it isn't one, else whether it connected.
+ *  Answers only once Claude Code has saved the login, so the turn the card starts next has the tools. */
+export async function finishPastedSignIn(value: string, bucketFor: (siteKey: string) => string, siteKey: string): Promise<boolean | null> {
+  const q = /^(?:https?:\/\/)?(?:localhost|127\.0\.0\.1):\d+\/callback\?(\S+)$/.exec(value.trim())?.[1];
+  const params = new URLSearchParams(q);
+  if (!q || !params.has("state")) return null;
+  const l = logins.get(params.get("state")!);
+  if (!l || l.siteKey !== siteKey || l.bucket !== bucketFor(siteKey)) return false;
+  return (l.done ??= (async () => {
+    // Only ever this login's own port: nothing else in the pasted link picks where the request goes.
+    const r = await fetch(`http://localhost:${l.port}/callback?${params}`, { signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    void r?.body?.cancel();
+    const code = await Promise.race([l.exited, new Promise<null>((resolve) => setTimeout(() => resolve(null), 20_000))]);
+    if (code !== 0) return l.child.kill(), false;
+    (db().sites[l.bucket] ??= {})[l.name] = { clientId: "", url: l.url, resource: l.url, tokenEndpoint: "", access: "", cli: l.cli };
+    save();
+    endIdleSessions(l.siteKey);
+    console.log(`[mcp-oauth] ${l.bucket} connected ${l.name} through Claude Code`);
+    return true;
+  })());
+}
+
 export function listServers(siteKey: string) {
   return Object.entries(db().sites[siteKey] ?? {}).map(([name, c]) => ({ name, url: c.url, expired: !!c.expired }));
 }
 export function disconnect(siteKey: string, name: string): boolean {
   const s = db().sites[siteKey];
   if (!s?.[name]) return false;
+  const cli = s[name].cli;
+  if (cli) void claudeMcp("logout", cli).then(() => claudeMcp("remove", "--scope", "local", cli)); // revokes, then deletes the tokens
   delete s[name];
   save();
   return true;
@@ -190,9 +273,9 @@ const proxyKey = (siteKey: string) => createHmac("sha256", KEY).update("proxy\0"
 
 /** The agent's MCP config for a turn: a file only this site's agent may read, or null. */
 export function mcpOAuthConfig(bucket: string, siteId: string): string | null {
-  const names = Object.keys(db().sites[bucket] ?? {});
-  if (!mcpAuthEnabled || !names.length) return null;
-  const mcpServers = Object.fromEntries(names.map((n) => [n, { type: "http", url: `http://127.0.0.1:${PORT}/mcp-proxy/${encodeURIComponent(bucket)}/${n}`, headers: { "x-ak-mcp": proxyKey(bucket) } }]));
+  const conns = Object.entries(db().sites[bucket] ?? {});
+  if (!mcpAuthEnabled || !conns.length) return null;
+  const mcpServers = Object.fromEntries(conns.map(([n, c]) => c.cli ? [c.cli, { type: "http", url: c.url }] : [n, { type: "http", url: `http://127.0.0.1:${PORT}/mcp-proxy/${encodeURIComponent(bucket)}/${n}`, headers: { "x-ak-mcp": proxyKey(bucket) } }]));
   const dir = join(STATE, "sites", siteId);
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `mcp-oauth-${createHash("sha256").update(bucket).digest("hex").slice(0, 12)}.json`);
@@ -206,7 +289,7 @@ export function mcpOAuthNote(bucket: string, siteId: string): string {
   const base = `http://127.0.0.1:${PORT}/sites/${siteId}/mcp-servers`;
   const list = listServers(bucket);
   return (
-    ` To connect an OAuth MCP server for the requester (it's theirs: it loads only in their turns, an owner's in owners' turns; never use Claude Code's own MCP sign-in or \`claude mcp add\` here: its localhost callback can't reach this box), run \`curl -sS -X POST ${base} -H "x-ak-internal: $AK_INTERNAL_SECRET" -H "Content-Type: application/json" -d '{"url":"<https MCP URL>","page":"<path you were sent from>"}'\` (optional "name", or "client_id"/"client_secret" if it says registration isn't supported) and reply with its signInUrl in a \`signin\` block labelled "Sign in to <name>"; after they approve, the server starts your next turn by itself with its tools loaded, so end this turn there. List with GET on that URL, disconnect with DELETE ${base}/<name> (same header).` +
+    ` To connect an OAuth MCP server for the requester (it's theirs: it loads only in their turns, an owner's in owners' turns; never run \`claude mcp add\` or \`claude mcp login\` yourself: this command does it when a service needs it), run \`curl -sS -X POST ${base} -H "x-ak-internal: $AK_INTERNAL_SECRET" -H "Content-Type: application/json" -d '{"url":"<https MCP URL>","page":"<path you were sent from>"}'\` (optional "name", or "client_id"/"client_secret" if it says registration isn't supported) and reply with its signInUrl in a \`signin\` block labelled "Sign in to <name>"; after they approve, the server starts your next turn by itself with its tools loaded, so end this turn there. If the answer has \`pasteBack\` (the service only accepts apps it approved, so Claude Code itself signs in), also post a \`secret\` block with that name, and say: after approving you land on a localhost page that won't load, which is expected; copy its full address into the card within 10 minutes, not into the chat. Saving it connects the server (nothing is stored under that name) and starts your next turn with its tools, named after the server plus a short code. If such a server's tools are missing later, run the connect command again. List with GET on that URL, disconnect with DELETE ${base}/<name> (same header).` +
     (list.length ? ` Connected MCP servers: ${list.map((s) => s.name + (s.expired ? " (sign-in expired: offer a Reconnect link by running the connect command again)" : "")).join(", ")}.` : "")
   );
 }
@@ -266,7 +349,7 @@ export function mcpAuthRouter(): Router {
     const want = Buffer.from(proxyKey(siteKey));
     if (!mcpAuthEnabled || given.length !== want.length || !timingSafeEqual(given, want)) return res.status(403).json({ error: "forbidden" });
     const c = db().sites[siteKey]?.[name];
-    if (!c) return res.status(404).json({ error: `${name} isn't connected` });
+    if (!c || c.cli) return res.status(404).json({ error: `${name} isn't connected` });
     const ac = new AbortController();
     res.on("close", () => ac.abort());
     const headers: Record<string, string> = {};

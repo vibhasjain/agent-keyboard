@@ -12,6 +12,7 @@
     "feed-check": "node --import tsx src/dev/feed-check.ts",
     "google-auth-check": "node --import tsx src/dev/google-auth-check.ts",
     "secrets-check": "node --import tsx src/dev/secrets-check.ts",
+    "mcp-paste-check": "node --import tsx src/dev/mcp-paste-check.ts",
     "parse-check": "node --import tsx src/dev/parse-check.ts",
     "page-slug-check": "node --import tsx src/dev/page-slug-check.ts",
     "scope-check": "node --import tsx src/dev/scope-check.ts",

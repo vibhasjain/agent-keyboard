@@ -110,7 +110,9 @@ owner's site ──<script src="…/widget.js" data-site="mysite">──┐
 - **MCP sign-in** (spec 22) — `server/src/mcpauth.ts`: the agent connects an OAuth MCP server for the requester via
   `POST /sites/:id/mcp-servers` (internal secret; for the latest sender, not on guest sites or cron; owners share the site's connections, each member's are their own, `mcpBucket`) and posts the returned sign-in link; the
   server's own `GET /oauth/callback` stores the tokens (AES-GCM, `/data/agent-keyboard/mcp-oauth.json`), ends the site's idle sessions and starts the next turn itself (same page and sender, an `[Agent Keyboard] <name> is connected` message) so the agent finishes the job without a "done", and each
-  person's turns get their servers through a local proxy `/mcp-proxy/<site>/<name>` that adds and refreshes the bearer.
+  person's turns get their servers through a local proxy `/mcp-proxy/<site>/<name>` that adds and refreshes the bearer. A service that refuses Agent Keyboard's
+  registration (Figma's approved list) is signed in to by the real Claude Code instead (`cliSignIn`: `claude mcp login` waits on the box, the person pastes the
+  `localhost` link they land on into a `secret` card, and `finishPastedSignIn` passes it on, never saving it); Claude Code holds those tokens and connects directly.
 - **Sites message each other directly** (spec 45, `server/src/talk.ts`, hosted only) — the agent's Agent Keyboard MCP goes through
   `/ak-mcp/<site>` here, which handles `send_message` / `get_reply` itself: it gets a 5-min ES256 pass from the control plane
   (`/cloud/talk/pass`: permission, limits, the can't-manage hold), posts to the other site's `POST /sites/:id/talk`, and waits ≤50 s. Later
@@ -264,7 +266,7 @@ app you're using via its own git repo. When editing, describe the **shipped** pr
   update every living doc it touches to reflect the latest implementation (and its "Last updated" date). New specs go in
   Incremental docs, numbered in order of creation (`11 Name`, the next number after the last).
 - **TLA+ models for concurrent code** (`server/tla/`) — before pushing a change to cron/wake, the job queue and per-site mutex,
-  queued sends and the outbox, or sandbox publish, update the matching model (`CronSlot`, `QueuedSend`, `RestartResend`, `Talk`) and run
+  queued sends and the outbox, or sandbox publish, update the matching model (`CronSlot`, `QueuedSend`, `RestartResend`, `Talk`, `PasteSignIn`) and run
   `server/tla/run.sh` (fetches Java + TLC into `.tmp/tla/dl` once; exits non-zero on a violated invariant). New shared state or a new
   caller with no model gets a small one (~50 lines) first; a race bug that ships gets re-modelled so the fix is proven. Changes there don't redeploy.
 - **Plan first** for non-trivial (3+ step) tasks; verify before marking done — prove it works, don't

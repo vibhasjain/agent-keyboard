@@ -667,7 +667,7 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
       if (announce) start({ text: `${name} saved`, page: location.pathname })
     } catch (err) {
       const st = (err as { status?: number }).status
-      input.placeholder = st === 403 ? 'Only an owner can replace it' : `Not saved (${st ?? 'offline'})`
+      input.placeholder = st === 403 ? 'Only an owner can replace it' : st === 410 ? 'Link expired' : `Not saved (${st ?? 'offline'})`
     }
   }
   const keyButton = async (b: HTMLButtonElement) => {

@@ -48,7 +48,7 @@ import { browserTasksRouter, closeAllBrowserTasks } from "./browser.js";
 import { ringRouter } from "./ring.js";
 import { SECRET_NAME, delOut, getOut, listOut, putOut } from "./secrets.js";
 import { loadHarness, saveSettings } from "./harness.js";
-import { disconnect, listServers, mcpAuthEnabled, mcpAuthRouter, mcpBucket, startSignIn, validName } from "./mcpauth.js";
+import { disconnect, finishPastedSignIn, listServers, mcpAuthEnabled, mcpAuthRouter, mcpBucket, startSignIn, validName } from "./mcpauth.js";
 import { runChecks, setupRouter } from "./setup.js";
 import { keepTranscripts, seedCodexConfig, seedSkills } from "./skills.js";
 import {
@@ -860,7 +860,11 @@ app.post("/sites/:siteId/secrets", authed, async (req, res) => {
   const { name, value } = (req.body ?? {}) as Record<string, unknown>;
   if (typeof name !== "string" || !SECRET_NAME.test(name)) return void res.status(400).json({ error: "name must be A-Z, 0-9 and _ (starting with a letter)" });
   if (typeof value !== "string" || !value.trim() || value.length > 8192) return void res.status(400).json({ error: "value required (up to 8 KB)" });
-  const id = envSite(u.site), env = (await loadHarness(id)).env;
+  const id = envSite(u.site);
+  // The localhost link of an MCP sign-in (spec 22) goes to the login waiting for it, never into the env.
+  const signedIn = await finishPastedSignIn(value, (key) => mcpBucket(key, u.email), id);
+  if (signedIn !== null) return void (signedIn ? res.json({ saved: name }) : res.status(410).json({ error: "this sign-in link expired or was already used: ask for a new one" }));
+  const env = (await loadHarness(id)).env;
   // Teammates may add a key; replacing one (or removing it, below) can break the agent, so only an owner may.
   if (name in env && !isOwnerEmail(u.email)) return void res.status(403).json({ error: "only an owner can replace a saved key" });
   await saveSettings(id, { env: { ...env, [name]: value.trim() } });

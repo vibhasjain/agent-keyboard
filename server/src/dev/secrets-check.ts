@@ -18,6 +18,9 @@ process.env.SITES = JSON.stringify([
   { id: "s", repo: "https://github.com/example/s.git", branch: "main", domain: "s.example.com" },
   { id: "g", repo: "https://github.com/example/g.git", branch: "main", domain: "g.example.com", guest: true },
 ]);
+// Booting the server must not touch this box's real bot, tailnet, skills or config.
+process.env.HOME = dir;
+for (const k of ["TELEGRAM_BOT_TOKEN", "TS_AUTHKEY", "AK_FEEDBACK_KEY", "AK_FEEDBACK_INBOX_SECRET", "CODEX_HOME"]) delete process.env[k];
 mkdirSync(`${dir}/agent-keyboard`, { recursive: true });
 writeFileSync(`${dir}/agent-keyboard/allowed-emails.json`, JSON.stringify(["mate@example.com"]));
 const realFetch = globalThis.fetch;
