@@ -557,11 +557,13 @@ button::-moz-focus-inner{ border:0; }
 .ak-t .ak-t-body code{ font-size:12px; background:var(--ak-bg2); padding:1px 5px; border-radius:4px; }
 .ak-t .ak-t-body pre{ background:var(--ak-bg2); border:1px solid var(--ak-rule); border-radius:6px; margin:0 0 8px; }
 .ak-t .ak-t-body pre code{ display:block; background:none; padding:10px 12px; overflow-x:auto; }
-.ak-t .ak-t-body pre{ position:relative; }
-.ak-copy-code{ position:absolute; top:4px; right:4px; display:grid; place-items:center; width:26px; height:26px; padding:0; border:1px solid var(--ak-rule); border-radius:5px; background:var(--ak-bg2); color:var(--ak-ink3); cursor:pointer; opacity:.75; }
-.ak-copy-code::after{ content:""; position:absolute; inset:-9px; } /* a 44px tap area */
-.ak-copy-code svg{ pointer-events:none; } /* the icon swaps to a check and back; a tap must not land on it */
-.ak-copy-code:hover, .ak-copy-code:focus-visible{ opacity:1; color:var(--ak-ink); }
+/* The copy button sits beside the code, never over the code's own scroller: an iPhone user reported taps there were lost. */
+.ak-t .ak-t-body pre{ display:flex; flex-direction:row-reverse; align-items:center; }
+.ak-t .ak-t-body pre code{ flex:1; min-width:0; }
+.ak-copy-code{ flex:none; align-self:flex-start; display:grid; place-items:center; width:44px; height:44px; padding:0; border:0; background:none; color:var(--ak-ink3); cursor:pointer; }
+.ak-copy-code svg{ box-sizing:border-box; width:26px; height:26px; padding:5px; border:1px solid var(--ak-rule); border-radius:5px; pointer-events:none; } /* the icon swaps to a check and back; a tap must not land on it */
+.ak-copy-code:focus-visible{ color:var(--ak-ink); }
+@media (hover:hover){ .ak-copy-code:hover{ color:var(--ak-ink); } }
 .ak-t .ak-t-body a{ color:var(--ak-accent); text-decoration:underline; text-underline-offset:2px; overflow-wrap:anywhere; }
 .ak-t .ak-t-body a:hover{ color:var(--ak-accent); }
 .ak-t .ak-t-body a.ak-signin{ display:inline-block; text-decoration:none; }
