@@ -559,6 +559,8 @@ button::-moz-focus-inner{ border:0; }
 .ak-t .ak-t-body pre code{ display:block; background:none; padding:10px 12px; overflow-x:auto; }
 .ak-t .ak-t-body pre{ position:relative; }
 .ak-copy-code{ position:absolute; top:4px; right:4px; display:grid; place-items:center; width:26px; height:26px; padding:0; border:1px solid var(--ak-rule); border-radius:5px; background:var(--ak-bg2); color:var(--ak-ink3); cursor:pointer; opacity:.75; }
+.ak-copy-code::after{ content:""; position:absolute; inset:-9px; } /* a 44px tap area */
+.ak-copy-code svg{ pointer-events:none; } /* the icon swaps to a check and back; a tap must not land on it */
 .ak-copy-code:hover, .ak-copy-code:focus-visible{ opacity:1; color:var(--ak-ink); }
 .ak-t .ak-t-body a{ color:var(--ak-accent); text-decoration:underline; text-underline-offset:2px; overflow-wrap:anywhere; }
 .ak-t .ak-t-body a:hover{ color:var(--ak-accent); }

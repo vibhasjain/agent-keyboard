@@ -1053,6 +1053,7 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
   let liveTodos: HTMLElement | null = null
   let liveSubagents: HTMLElement | null = null
   let liveBody: HTMLElement | null = null
+  let liveBlocks: string[] = [] // liveBody's blocks as last rendered
   const queuedBox = el('div')
 
   const staticKey = () =>
@@ -1147,7 +1148,19 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
         })
         liveDone.querySelectorAll('details').forEach((d, i) => (d.open = !!open[i]))
       }
-      if (liveBody) liveBody.innerHTML = fullText ? renderMarkdown(fullText) : ''
+      if (liveBody) {
+        // Replace only the blocks that changed: a full redraw under a finger loses the tap (the
+        // copy button) and resets a code block's sideways scroll.
+        const next = el('div', undefined, (n) => (n.innerHTML = fullText ? renderMarkdown(fullText) : ''))
+        const blocks = [...next.children]
+        const html = blocks.map((b) => b.outerHTML)
+        const old = liveBody.childElementCount ? liveBlocks : []
+        let same = 0
+        while (same < html.length && html[same] === old[same]) same++
+        while (liveBody.childElementCount > same) liveBody.lastElementChild!.remove()
+        liveBody.append(...blocks.slice(same))
+        liveBlocks = html
+      }
       const asstLine = liveBody?.closest('.ak-t') as HTMLElement | null
       if (asstLine) show(asstLine, !!fullText)
     } else if (liveUser || liveAsst) {
@@ -1268,7 +1281,7 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
   // Keep the composer focused on press, as bar.ts does for its buttons: the iOS
   // keyboard dropping mid-tap shifts the list and the click misses.
   on(listEl, 'mousedown', (e) => {
-    if ((e.target as HTMLElement)?.closest?.('.ak-opt')) e.preventDefault()
+    if ((e.target as HTMLElement)?.closest?.('.ak-opt, .ak-copy-code')) e.preventDefault()
   })
   on(listEl, 'click', (e) => {
     const copy = (e.target as HTMLElement)?.closest?.('.ak-copy-code') as HTMLButtonElement | null
@@ -1279,7 +1292,7 @@ export function mountChat(shadow: ShadowRoot, deps: ChatDeps): Chat {
           copy.replaceChildren(icon('check', 14))
           setTimeout(() => copy.replaceChildren(icon('copy', 14)), 1500)
         },
-        () => {},
+        () => copy.replaceChildren(icon('x', 14)),
       )
       return
     }
