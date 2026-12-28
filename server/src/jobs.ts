@@ -61,6 +61,7 @@ interface Job {
   status: JobStatus;
   statusLine: Record<string, unknown>;
   lastAssistant: Record<string, unknown> | null;
+  toolAfterText: boolean; // the latest tool call came after lastAssistant, so a replay sends them in that order
   lastTodos: Record<string, unknown> | null;
   idle: boolean; // streaming session resting between turns (its last turn's result already sent)
   result: Record<string, unknown> | null;
@@ -302,11 +303,13 @@ async function drain(job: Job, gen: AsyncGenerator<Frame>): Promise<void> {
       } else if (event === "status") {
         job.idle = false;
         job.statusLine = payload as Record<string, unknown>;
+        if (job.statusLine.phase === "tool") job.toolAfterText = true;
         publish(job, event, withBrowserStatus(job.siteId, job.statusLine));
         await maybeFlush(job);
       } else if (event === "assistant") {
         job.idle = false;
         job.lastAssistant = payload as Record<string, unknown>;
+        job.toolAfterText = false;
         publish(job, event, payload);
       } else if (event === "todos") {
         // Latest checklist, so a mid-job re-attach can replay it. Live-only:
@@ -330,6 +333,7 @@ async function drain(job: Job, gen: AsyncGenerator<Frame>): Promise<void> {
         }
         // Streaming session: a turn ended, but the session stays open for more.
         job.idle = true;
+        job.lastAssistant = null; // it's in the result; a re-attach during the next turn mustn't replay it
         await maybeFlush(job);
       } else {
         publish(job, event, payload);
@@ -410,6 +414,7 @@ export async function startJob(opts: {
     status: "queued",
     statusLine: { phase: "queued", detail: "Waiting for a free slot" },
     lastAssistant: null,
+    toolAfterText: false,
     lastTodos: null,
     idle: false,
     result: null,
@@ -477,8 +482,11 @@ export async function* tail(job: Job, signal?: AbortSignal): AsyncGenerator<Fram
     // Resting between turns: the last turn already landed in history, so don't
     // replay its stale progress frames (they'd show a phantom "Working…").
     if (!job.idle) {
+      const text = job.lastAssistant;
+      const textFirst = job.toolAfterText;
+      if (text && textFirst) yield ["assistant", text];
       if (Object.keys(job.statusLine).length) yield ["status", withBrowserStatus(job.siteId, job.statusLine)];
-      if (job.lastAssistant) yield ["assistant", job.lastAssistant];
+      if (text && !textFirst) yield ["assistant", text];
       if (job.lastTodos) yield ["todos", job.lastTodos];
     }
     for (;;) {

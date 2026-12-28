@@ -78,7 +78,8 @@ async function bundle(entry, outfile, gzipBudgetKB, extra = {}) {
 //       plus each member's own bot in the menu (spec 42, ~0.05 KB, 2026-12-15). Demo 46.2 for the same.
 // 45.8: swipe down closes the photo viewer (~0.11 KB, 2026-12-19). Demo 46.6.
 // 45.9: a pasted sign-in link that expired says so (~0.01 KB, 2026-12-25).
-await bundle('src/index.ts', 'dist/widget.js', 45.9)
+// 46: a reconnect no longer repeats the last message and command (~0.1 KB, 2026-12-28).
+await bundle('src/index.ts', 'dist/widget.js', 46)
 await bundle('src/demo/index.ts', 'dist/demo.js', 46.6)
 
 // The notes editor (Milkdown Crepe), lazy-loaded by the widget only when Notes

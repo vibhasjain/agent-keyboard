@@ -479,10 +479,16 @@ function reconcileSubagents(items: { id: string; desc: string }[]): Subagent[] {
 }
 
 // -- frame handling -----------------------------------------------------------
+// A re-attach replays the current text and status. Until the first of each has
+// passed, one we already banked in `done` is that replay, not new work.
+let replayText = false
+let replayStatus = false
+
 function onFrame(name: string, data: Record<string, unknown>): void {
   totalReattachFails = 0 // a frame flowed → the connection is healthy again
   if (name === 'job') {
     if (typeof data.job_id === 'string') {
+      replayText = replayStatus = true
       jobId = data.job_id
       sessionStreaming = data.streaming === true
       jobFinished = data.status === 'done' || data.status === 'error' || data.status === 'interrupted'
@@ -527,13 +533,20 @@ function onFrame(name: string, data: Record<string, unknown>): void {
         lastStatusSignature = signature
         // The server clears its live text at each tool call (the next message streams
         // on its own), so bank the finished block and the tool row here.
-        const done = phase === 'tool' && cur.phase === 'streaming' ? withTool(cur.done ?? [], cur.fullText, detail) : undefined
+        const last = cur.phase === 'streaming' ? cur.done?.[cur.done.length - 1] : undefined
+        const seen = replayStatus && last?.type === 'tools' && last.tools[last.tools.length - 1] === detail
+        const done = phase === 'tool' && cur.phase === 'streaming' && !seen ? withTool(cur.done ?? [], cur.fullText, detail) : undefined
         setStreaming({ line: detail, lineState: lineStateFor(phase), browser, ...(done ? { done, fullText: '' } : {}) })
       }
+      replayStatus = false
       break
     }
     case 'assistant': {
       const full = String(data.text ?? '')
+      const cur = getState().job
+      const banked = replayText && cur.phase === 'streaming' ? cur.done?.filter((p) => p.type === 'text').pop() : undefined
+      replayText = false
+      if (banked?.type === 'text' && banked.text === full) break
       setStreaming({ fullText: full, line: tail90(full), lineState: 'assistant' })
       break
     }

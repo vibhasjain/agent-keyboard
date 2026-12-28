@@ -95,7 +95,7 @@ headers).
 | Method + path | Purpose |
 |---------------|---------|
 | `POST /sites/:id/messages` | Send a prompt (`{text, page, idemKey, attachmentIds?}`). **The response IS the SSE stream.** A duplicate `idemKey` re-tails the original job. |
-| `GET /jobs/:jobId/stream` | Re-attach to a running or finished job; replays current state, then live frames. |
+| `GET /jobs/:jobId/stream` | Re-attach to a running or finished job; replays current state (the latest text and status, in the order they happened), then live frames. |
 | `GET /jobs?siteId=` | List active jobs plus a short finished window for a site. |
 | `GET /sites/:id/screen` | View-only live browser screencast. The authenticated SSE stream stays open while Chromium is absent and is torn down when the viewer closes. |
 | `GET /sites/:id/events` | Site events after `?after=<id>` (`job.done`, `job.failed`, `push`, `sandbox.created`/`published`/`archived`; envelope `{id,type,site,at,data}`, the id is the cursor); `?wait=0..50` long-polls → `{events, cursor}`. Owners, the internal secret and the Cloud relay only. `POST /sites/:id/webhooks` `{url, events?, remove?}` adds or removes one webhook (the secret is returned once). Not used by the bar itself. |
