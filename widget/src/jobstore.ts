@@ -550,6 +550,10 @@ function onFrame(name: string, data: Record<string, unknown>): void {
       setStreaming({ fullText: full, line: tail90(full), lineState: 'assistant' })
       break
     }
+    case 'notice': {
+      patchUi({ flyExpired: data.flyExpired === true })
+      break
+    }
     case 'todos': {
       setStreaming({ todos: Array.isArray(data.items) ? (data.items as TodoItem[]) : [] })
       break

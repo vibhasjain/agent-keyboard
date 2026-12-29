@@ -114,6 +114,7 @@ Over one job's stream you'll see:
 |-------|---------|---------|
 | `job` | `{job_id, target, status}` | Job opened; carries its id for re-attach. |
 | `status` | `{phase, detail, browser}` | Progress line plus current CDP browser reachability. `browser` is always boolean; changes are emitted without disturbing the current phase/detail. |
+| `notice` | `{flyExpired}` | Hosted only: Fly rejects the owner's sign-in, so the site can pause once the bar closes. The composer shows a "Reconnect Fly" line until a later frame says `false`. |
 | `screen` | `{jpeg, w, h, url, title}` or `{jpeg:null, reason}` | A throttled JPEG browser frame (base64), or the waiting state while no browser is reachable. |
 | `assistant` | `{text}` | The streaming reply. **Full replace** — each frame is the complete text so far, not a delta. |
 | `result` | `{reply, git, usage, …}` | Terminal success: the final reply plus git info (`changed`, `pushed`, `headSha`, `branch`) and `usage` (`cost_usd`, `duration_ms`, `context_tokens`, `context_pct` — approximate — and `model`). |

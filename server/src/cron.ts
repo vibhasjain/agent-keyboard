@@ -376,11 +376,15 @@ async function reportWake(jobs: CronJob[]): Promise<void> {
  *  (and a last viewer leaving, as a backup) asks for a wake now: the control plane starts a watcher session that keeps
  *  the Sprite up while POST /wake says busy (spec 39). Asking only once the viewer left was too late: it froze first. */
 /** Ask the control plane to keep a hosted Sprite up (spec 39); awaitable, never throws. */
-export function wakeForJob(): Promise<void> {
-  return process.env.AK_FEEDBACK_KEY ? postWake(Date.now()) : Promise.resolve();
+export async function wakeForJob(): Promise<void> {
+  if (!process.env.AK_FEEDBACK_KEY) return;
+  const expired = await postWake(Date.now());
+  if (expired !== undefined) flyExpired = expired;
 }
+/** Fly rejects the owner's sign-in, so the control plane can't keep this Sprite up; the bar says so. As of the last wake. */
+export let flyExpired = false;
 
-async function postWake(at: number | null): Promise<void> {
+async function postWake(at: number | null): Promise<boolean | undefined> {
   const key = process.env.AK_FEEDBACK_KEY || process.env.AK_FEEDBACK_INBOX_SECRET;
   const res = await fetch(process.env.AK_WAKE_URL || "https://agent-keyboard-cloud.fly.dev/cloud/wake-at", {
     method: "POST",
@@ -388,8 +392,9 @@ async function postWake(at: number | null): Promise<void> {
     // halo (not a Sprite) also hands over its members, so the control plane's MCP lists halo to them only.
     body: JSON.stringify({ at: at === null ? null : new Date(at).toISOString(), ...(!process.env.AK_FEEDBACK_KEY && { members: await siteMembers("halo") }) }),
     signal: AbortSignal.timeout(20_000),
-  }).catch((err: Error) => ({ ok: false, status: err.message }));
-  if (!res.ok) console.error(`[jobs-cron] wake-at report failed: ${res.status}`);
+  }).catch((err: Error) => ({ ok: false, status: err.message, json: async () => null }));
+  if (!res.ok) return void console.error(`[jobs-cron] wake-at report failed: ${res.status}`);
+  return ((await res.json().catch(() => null)) as { flyExpired?: boolean } | null)?.flyExpired;
 }
 
 let runCycle = async (_now = false): Promise<void> => {};

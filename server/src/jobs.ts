@@ -24,7 +24,7 @@ import { emit } from "./events.js";
 import { getSite } from "./sites.js";
 import { needsReview } from "./auth.js";
 import { emailReviewers } from "./team.js";
-import { wakeForJob } from "./cron.js";
+import { flyExpired, wakeForJob } from "./cron.js";
 import { notifyTurn, telegramTouch } from "./telegram.js";
 import { outputPath } from "./photos.js";
 import { talkTurnEnded, type Talk } from "./talk.js";
@@ -264,6 +264,12 @@ function publish(job: Job, event: string, payload: unknown): void {
   for (const q of job.subscribers) q.push([event, payload]);
 }
 
+/** Keep a hosted Sprite up for this turn, and tell its viewers when that can't work (or works again). */
+function askWake(job: Job): void {
+  const was = flyExpired;
+  void wakeForJob().then(() => (was || flyExpired) && publish(job, "notice", { flyExpired }));
+}
+
 function closeSubscribers(job: Job): void {
   for (const q of job.subscribers) q.push(null);
   job.subscribers.clear();
@@ -454,7 +460,7 @@ export async function startJob(opts: {
   // Ask for a wake when a job is submitted, while the sender's request still holds a hosted Sprite up: once the last
   // viewer leaves it freezes within seconds. Not at admission: a job queued behind a session's 45 s idle tail was
   // admitted after the sender's request closed, and its "wake now" froze in flight (lingxiao.io, 2026-12-01).
-  void wakeForJob();
+  askWake(job);
   schedule();
   return job;
 }
@@ -467,6 +473,7 @@ export async function startJob(opts: {
  */
 export async function* tail(job: Job, signal?: AbortSignal): AsyncGenerator<Frame> {
   yield ["job", { job_id: job.jobId, target: job.siteId, status: job.status, streaming: job.streaming, idle: job.idle }];
+  if (flyExpired) yield ["notice", { flyExpired }];
   if (TERMINAL.has(job.status)) {
     if (Object.keys(job.statusLine).length) yield ["status", withBrowserStatus(job.siteId, job.statusLine)];
     if (job.lastAssistant) yield ["assistant", job.lastAssistant];
@@ -523,7 +530,7 @@ export function appendToJob(jobId: string, text: string, turn?: { ask: string; s
   if (ok) {
     job.updatedAt = job.turnStart = Date.now();
     job.idle = false;
-    void wakeForJob(); // a follow-up turn too (see admission)
+    askWake(job); // a follow-up turn too (see admission)
     if (turn) Object.assign(job, { ask: turn.ask, sender: turn.sender ?? "" }), telegramTouch(job.siteId, turn.sender);
   }
   return ok;

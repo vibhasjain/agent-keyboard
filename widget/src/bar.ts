@@ -144,7 +144,20 @@ function makeComposer(onTeamNote: () => void): Composer {
     syncSend()
     return l.map((t) => t.handle)
   }), '@', 'teammates')
-  root.append(photos.el, row, notifyBtn, note)
+  const flyNote = el('div', 'ak-note ak-fly', (n) => {
+    n.setAttribute('role', 'status')
+    n.append('Keep this open while I work. The Fly sign-in expired, so the site can pause once you leave. ')
+    n.appendChild(el('a', '', (a) => {
+      a.href = 'https://agentkeyboard.com/start?reconnect=fly'
+      a.target = '_blank'
+      a.rel = 'noopener'
+      a.textContent = 'Reconnect Fly'
+    }))
+  })
+  const syncFly = () => show(flyNote, !!getState().ui.flyExpired)
+  syncFly()
+  subscribe(syncFly)
+  root.append(flyNote, photos.el, row, notifyBtn, note)
   show(note, false)
   show(notifyBtn, false)
 

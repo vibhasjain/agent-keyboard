@@ -52,6 +52,7 @@ export interface UiState {
   mode: UiMode
   voice: VoiceState
   voiceError?: string
+  flyExpired?: boolean // hosted: Fly rejects the owner's sign-in, so a closed bar lets the site pause mid-job
   signingOut?: string // set (to the status line) during the log-out → reload sequence
 }
 

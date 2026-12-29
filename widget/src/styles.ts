@@ -335,6 +335,8 @@ button::-moz-focus-inner{ border:0; }
 .ak-notify:focus-visible{ outline:2px solid var(--ak-accent); outline-offset:2px; }
 .ak-note{ font-family:var(--ak-mono); font-size:10px; color:var(--ak-ink3); padding:0 6px 2px; }
 .ak-note.err{ color:var(--ak-err); }
+.ak-fly{ font-size:12px; line-height:1.5; color:var(--ak-ink2); padding:6px 6px 4px; }
+.ak-fly a{ display:inline-block; padding:4px 0; color:var(--ak-ink); text-decoration:underline; }
 
 /* ---- attachment chips ---- */
 .ak-chips{ display:none; flex-wrap:wrap; gap:6px; padding:2px 4px 0; }
